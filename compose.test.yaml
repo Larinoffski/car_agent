@@ -8,5 +8,9 @@ services:
       - envs/mock.env
       - path: ${SECRETS_DIR:?}/test.env
         required: false
+    environment:
+      # A mock, not a secret (ADR 0012). The tests replace the key per run (tests/TestCase.php), but the Octane worker
+      # of the FrankenPHP runtime resolves the encrypter at boot and does not start without one.
+      APP_KEY: base64:bW9jay1hcHAta2V5LWZvci10aGUtdGVzdC1zdGFjayE=
     volumes:
       - .:/var/www/html

@@ -16,7 +16,7 @@ COMPOSE := docker compose -f compose.yaml -f compose.$(ENV).yaml \
 PHPSTAN = $(COMPOSE) run --rm --no-deps app vendor/bin/phpstan analyse --memory-limit=1G
 
 .DEFAULT_GOAL := help
-.PHONY: help config build up down ps logs sh artisan composer test lint phpstan psalm format pre-commit hooks sync
+.PHONY: help config build up down ps logs sh artisan composer test smoke lint phpstan psalm format pre-commit hooks sync
 
 help: ## Show available targets
 	@grep -E '^[a-zA-Z_-]+:.*## ' $(MAKEFILE_LIST) | awk -F':.*## ' '{printf "  %-10s %s\n", $$1, $$2}'
@@ -50,6 +50,12 @@ composer: ## Run a Composer command: make composer CMD="require vendor/package"
 
 test: ## Run tests (stack must be up): make test ARGS="--filter=Health"
 	$(COMPOSE) exec app vendor/bin/pest $(ARGS)
+
+smoke: ## Request /up through nginx from inside the compose network, fail unless it is 200 (stack must be up)
+	@code=$$($(COMPOSE) exec -T nginx curl -s -o /dev/null -w '%{http_code}' \
+		--retry 15 --retry-delay 2 --retry-all-errors http://127.0.0.1/up); \
+	echo "GET /up through nginx: $$code"; \
+	test "$$code" = 200
 
 lint: ## Check code style (Pint) and run static analysis (PHPStan)
 	$(COMPOSE) run --rm --no-deps app vendor/bin/pint --test
