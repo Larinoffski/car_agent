@@ -99,3 +99,17 @@ it('keeps the scripted LLM queue within one request', function () {
     expect($fresh->requests())->toBe([])
         ->and($fresh->chat(new LlmRequest('m', '', []))->content[0]->text)->toBe(FakeLlmClient::DEFAULT_ANSWER);
 });
+
+it('refuses the rule-based model in production, because it is a mock', function () {
+    config(['llm.provider' => 'rule_based']);
+    app()->detectEnvironment(fn () => 'production');
+
+    expect(fn () => app(LlmClient::class))->toThrow(LogicException::class, 'mock');
+});
+
+it('allows the rule-based model outside production', function (string $environment) {
+    config(['llm.provider' => 'rule_based']);
+    app()->detectEnvironment(fn () => $environment);
+
+    expect(app(LlmClient::class))->toBeInstanceOf(RuleBasedLlmClient::class);
+})->with(['local', 'testing', 'staging']);

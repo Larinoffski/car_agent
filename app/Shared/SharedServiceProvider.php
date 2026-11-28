@@ -22,6 +22,7 @@ use Illuminate\Contracts\Foundation\Application;
 use Illuminate\Support\ServiceProvider;
 use InvalidArgumentException;
 use Laravel\Scout\EngineManager;
+use LogicException;
 use PhpAmqpLib\Channel\AMQPChannel;
 use PhpAmqpLib\Connection\AMQPStreamConnection;
 use Psr\Log\LoggerInterface;
@@ -59,7 +60,9 @@ class SharedServiceProvider extends ServiceProvider
         $this->app->scoped(LlmClient::class, fn (Application $app): LlmClient => match (self::setting('llm.provider')) {
             'fake' => $app->make(FakeLlmClient::class),
             // A mock for trying the chat by hand without a provider key; see its class and ADR 0059.
-            'rule_based' => new RuleBasedLlmClient,
+            'rule_based' => $app->environment('production')
+                ? throw new LogicException('LLM_PROVIDER=rule_based is a mock and must not run in production; choose a real provider.')
+                : new RuleBasedLlmClient,
             'anthropic' => new AnthropicLlmClient,
             'openai' => new OpenAiLlmClient,
             default => self::unknown('LLM_PROVIDER'),
