@@ -45,8 +45,9 @@ function leadInput(int $listingId, array $overrides = []): array
  * One turn in which the model finds the listing (unless the conversation has seen it) and proposes a lead for it.
  *
  * @param  array<string, mixed>  $overrides
+ * @param  string  $say  What the user writes; the tool accepts an email only if it appears in the user's own messages.
  */
-function proposeLead(int $listingId, ?string $conversationId = null, array $overrides = []): TurnOutcome
+function proposeLead(int $listingId, ?string $conversationId = null, array $overrides = [], string $say = 'Contact the dealer about the Camry. I am Jane Buyer, jane.buyer@buyer.example.'): TurnOutcome
 {
     $fake = app(FakeLlmClient::class);
     if ($conversationId === null) {
@@ -54,5 +55,5 @@ function proposeLead(int $listingId, ?string $conversationId = null, array $over
     }
     $fake->push(scriptedTool('t2', 'create_dealer_lead', leadInput($listingId, $overrides)), scriptedFinal('Please confirm the request below.', id: 'f1'));
 
-    return app(ConversationService::class)->turn($conversationId, 'Contact the dealer about the Camry.', CHAT_ALL_TOOLS);
+    return app(ConversationService::class)->turn($conversationId, $say, CHAT_ALL_TOOLS);
 }

@@ -48,7 +48,9 @@ final readonly class ConversationService
 
             $history = (new HistoryWindow(config()->integer('agent.chat.history_max_chars')))
                 ->fit(array_values($conversation->messages()->get()->map(static fn (ConversationMessage $m) => $m->toMessage())->all()));
-            $prior = PriorGrounding::fromToolCalls(array_values($conversation->toolCalls()->get()->map(static fn (ConversationToolCall $c) => $c->toToolCall())->all()));
+            // What the user wrote is taken from the stored turns, not from the transcript: no tool result or notice in it.
+            $prior = PriorGrounding::fromToolCalls(array_values($conversation->toolCalls()->get()->map(static fn (ConversationToolCall $c) => $c->toToolCall())->all()))
+                ->with(new PriorGrounding(userTexts: array_values($conversation->turns()->get()->map(static fn (ConversationTurn $t): string => $t->user_message)->all())));
 
             return [$conversation, $token, $history, $prior];
         });

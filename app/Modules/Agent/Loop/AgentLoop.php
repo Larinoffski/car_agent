@@ -114,7 +114,7 @@ final readonly class AgentLoop
                 } elseif ($executed >= $this->settings->maxToolCallsPerStep) {
                     $results[] = $this->block($use->id, ToolResult::error("Not run: at most {$this->settings->maxToolCallsPerStep} tool calls are run per response. Ask for the rest in the next response."));
                 } else {
-                    $call = $this->executor->execute($use, $allowedTools, ($prior ?? new PriorGrounding)->with(PriorGrounding::fromToolCalls($run->toolCalls)));
+                    $call = $this->executor->execute($use, $allowedTools, ($prior ?? new PriorGrounding)->with(PriorGrounding::fromToolCalls($run->toolCalls))->with(new PriorGrounding(userTexts: [$userMessage])));
                     $run->toolCalls[] = $call;
                     $results[] = $this->block($use->id, $call->result);
                     $executed++;
