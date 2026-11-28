@@ -60,7 +60,7 @@ class SharedServiceProvider extends ServiceProvider
         // Scoped: the RabbitMQ bus holds an open connection, which must not outlive a request in a worker.
         $this->app->scoped(EventBus::class, fn (Application $app): EventBus => match (self::setting('eventbus.driver')) {
             'log' => new LogEventBus($app->make(LoggerInterface::class)),
-            'rabbitmq' => new RabbitMqEventBus(self::rabbitMqChannel(...), config()->string('eventbus.rabbitmq.exchange')),
+            'rabbitmq' => new RabbitMqEventBus(self::rabbitMqChannel(...), config()->string('eventbus.rabbitmq.exchange'), (float) config()->integer('eventbus.rabbitmq.confirm_timeout')),
             default => self::unknown('EVENT_BUS_DRIVER'),
         });
     }
@@ -99,6 +99,10 @@ class SharedServiceProvider extends ServiceProvider
             config()->string('eventbus.rabbitmq.user'),
             config()->string('eventbus.rabbitmq.password'),
             config()->string('eventbus.rabbitmq.vhost'),
+            connection_timeout: (float) config()->integer('eventbus.rabbitmq.connect_timeout'),
+            read_write_timeout: (float) config()->integer('eventbus.rabbitmq.read_write_timeout'),
+            heartbeat: config()->integer('eventbus.rabbitmq.heartbeat'),
+            channel_rpc_timeout: (float) config()->integer('eventbus.rabbitmq.read_write_timeout'),
         );
 
         return $connection->channel();
