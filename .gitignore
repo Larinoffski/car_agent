@@ -30,6 +30,7 @@ id_rsa*
 # Laravel
 /vendor
 /public/storage
+/public/frankenphp-worker.php
 /storage/pail
 /.phpunit.cache
 .phpunit.result.cache
