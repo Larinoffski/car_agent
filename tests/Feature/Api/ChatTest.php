@@ -131,6 +131,19 @@ it('accepts a message that only mentions the marker', function () {
     chat(['message' => 'What does [action outcome] mean?'])->assertOk();
 });
 
+it('refuses a turn beyond the configured maximum with a 422 on conversation_id, and stores nothing of it', function () {
+    config(['agent.chat.max_turns' => 2]);
+    app(FakeLlmClient::class)->push(scriptedFinal('One.'), scriptedFinal('Two.', id: 'f2'), scriptedFinal('Three.', id: 'f3'));
+    $id = chat(['message' => 'first'])->assertOk()->json('conversation_id');
+    chat(['message' => 'second', 'conversation_id' => $id])->assertOk();
+
+    chat(['message' => 'third', 'conversation_id' => $id])->assertStatus(422)->assertValidResponse(422)->assertJsonValidationErrors('conversation_id');
+
+    expect(Conversation::query()->firstOrFail()->turns()->count())->toBe(2)
+        ->and(Conversation::query()->firstOrFail()->busy_token)->toBeNull()
+        ->and(app(FakeLlmClient::class)->requests())->toHaveCount(2);
+});
+
 it('accepts a message of 2000 characters, counted in characters and not bytes', function () {
     chat(['message' => str_repeat('é', 2000)])->assertOk();
 });
