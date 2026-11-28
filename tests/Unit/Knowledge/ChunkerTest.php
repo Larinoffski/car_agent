@@ -47,7 +47,7 @@ function expectInvariants(string $body, array $chunks, int $size): void
             // Nothing between two chunks except white space: the chunks cover the whole text.
             $gap = $chunk->start - $chunks[$i - 1]->end;
             if ($gap > 0) {
-                expect(trim(mb_substr($body, $chunks[$i - 1]->end, $gap)))->toBe('');
+                expect(preg_replace('/\s+/u', '', mb_substr($body, $chunks[$i - 1]->end, $gap)))->toBe('');
             }
         }
     }
@@ -187,3 +187,29 @@ it('rejects a size below 1, a negative overlap and an overlap that is not smalle
 it('names its parameters as size:overlap, which is what a document records about how it was chunked', function () {
     expect((new Chunker(800, 100))->signature())->toBe('800:100');
 });
+
+it('treats Unicode white space as a word and a line boundary: no-break space and the line separator U+2028', function () {
+    $body = "First sentence here.\u{00A0}Second sentence here.\u{2028}\u{2028}Heading without a stop\u{00A0}and more words follow.";
+    $chunks = chunkBody($body, 25, 0);
+
+    expect(array_map(fn (Chunk $c): string => $c->content, $chunks))->toBe(['First sentence here.', 'Second sentence here.', 'Heading without a stop', 'and more words follow.']);
+    expectInvariants($body, $chunks, 25);
+});
+
+it('chunks a large multi-byte body in linear time', function () {
+    $body = str_repeat('Ünïcödé séntence ñumber one. 日本語のテキスト Rocket 🚗 ride is free. ', 4000);
+
+    expect(strlen($body))->toBeGreaterThan(300_000);
+
+    $started = microtime(true);
+    $chunks = chunkBody($body, 400, 100);
+    $seconds = microtime(true) - $started;
+
+    expect(count($chunks))->toBeGreaterThan(500)
+        ->and($seconds)->toBeLessThan(1.0)
+        ->and(mb_substr($body, $chunks[500]->start, $chunks[500]->end - $chunks[500]->start))->toBe($chunks[500]->content);
+});
+
+it('refuses a body that is not valid UTF-8', function () {
+    chunkBody("Valid start. \xC3\x28 broken.", 100, 20);
+})->throws(InvalidArgumentException::class, 'not valid UTF-8');
