@@ -16,11 +16,15 @@ return [
     /*
     | Retrieval over the chunks (the Retriever): a full-text list and a vector list, each cut to 'candidates' chunks,
     | fused with Reciprocal Rank Fusion, score = sum of 1 / (rrf_k + rank). Separate from config/search.php, which
-    | holds the values measured for listings. The vector query uses the HNSW settings of config/vector.php.
+    | holds the values measured for listings. 'parser' turns the question into a tsquery: 'websearch' (every term
+    | must occur in the chunk) or 'or' (any term; more terms rank higher), see App\Shared\Search\FullTextParser. The
+    | text search configuration is search.fulltext.config. The vector query uses the HNSW settings of
+    | config/vector.php. The choices and their measurements are in docs/rag.md.
     */
     'retrieval' => [
         'candidates' => (int) env('KNOWLEDGE_RETRIEVAL_CANDIDATES', 50),
         'rrf_k' => (int) env('KNOWLEDGE_RETRIEVAL_RRF_K', 60),
+        'parser' => env('KNOWLEDGE_RETRIEVAL_PARSER', 'websearch'),
     ],
 
 ];
