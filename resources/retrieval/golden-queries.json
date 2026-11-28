@@ -1,0 +1,734 @@
+{
+  "queries": [
+    {
+      "id": "kw-toyota",
+      "class": "keyword",
+      "query": "Toyota",
+      "filters": {},
+      "relevant": [
+        {
+          "column": "make",
+          "in": [
+            "Toyota"
+          ]
+        }
+      ]
+    },
+    {
+      "id": "kw-rav4",
+      "class": "keyword",
+      "query": "RAV4",
+      "filters": {},
+      "relevant": [
+        {
+          "column": "model",
+          "in": [
+            "RAV4"
+          ]
+        }
+      ]
+    },
+    {
+      "id": "kw-mach-e",
+      "class": "keyword",
+      "query": "Mustang Mach-E",
+      "filters": {},
+      "relevant": [
+        {
+          "column": "model",
+          "in": [
+            "Mustang Mach-E"
+          ]
+        }
+      ]
+    },
+    {
+      "id": "kw-miata",
+      "class": "keyword",
+      "query": "Miata",
+      "filters": {},
+      "relevant": [
+        {
+          "column": "model",
+          "in": [
+            "MX-5 Miata"
+          ]
+        }
+      ]
+    },
+    {
+      "id": "kw-silverado",
+      "class": "keyword",
+      "query": "Silverado",
+      "filters": {},
+      "relevant": [
+        {
+          "column": "model",
+          "in": [
+            "Silverado 1500"
+          ]
+        }
+      ]
+    },
+    {
+      "id": "kw-promaster",
+      "class": "keyword",
+      "query": "ProMaster",
+      "filters": {},
+      "relevant": [
+        {
+          "column": "model",
+          "in": [
+            "ProMaster"
+          ]
+        }
+      ]
+    },
+    {
+      "id": "kw-wrangler-sport",
+      "class": "keyword",
+      "query": "Wrangler Sport",
+      "filters": {},
+      "relevant": [
+        {
+          "column": "model",
+          "in": [
+            "Wrangler"
+          ]
+        },
+        {
+          "title_contains": "Sport"
+        }
+      ]
+    },
+    {
+      "id": "kw-civic-touring",
+      "class": "keyword",
+      "query": "Civic Touring",
+      "filters": {},
+      "relevant": [
+        {
+          "column": "model",
+          "in": [
+            "Civic"
+          ]
+        },
+        {
+          "title_contains": "Touring"
+        }
+      ]
+    },
+    {
+      "id": "kw-tesla-model-3",
+      "class": "keyword",
+      "query": "Tesla Model 3",
+      "filters": {},
+      "relevant": [
+        {
+          "column": "make",
+          "in": [
+            "Tesla"
+          ]
+        },
+        {
+          "column": "model",
+          "in": [
+            "Model 3"
+          ]
+        }
+      ]
+    },
+    {
+      "id": "kw-prius-limited",
+      "class": "keyword",
+      "query": "Prius Limited",
+      "filters": {},
+      "relevant": [
+        {
+          "column": "model",
+          "in": [
+            "Prius"
+          ]
+        },
+        {
+          "title_contains": "Limited"
+        }
+      ]
+    },
+    {
+      "id": "kw-f150-premium",
+      "class": "keyword",
+      "query": "F-150 Premium",
+      "filters": {},
+      "relevant": [
+        {
+          "column": "model",
+          "in": [
+            "F-150"
+          ]
+        },
+        {
+          "title_contains": "Premium"
+        }
+      ]
+    },
+    {
+      "id": "kw-grand-cherokee-trend",
+      "class": "keyword",
+      "query": "Grand Cherokee Trend",
+      "filters": {},
+      "relevant": [
+        {
+          "column": "model",
+          "in": [
+            "Grand Cherokee"
+          ]
+        },
+        {
+          "title_contains": "Trend"
+        }
+      ]
+    },
+    {
+      "id": "kw-subaru-wrx",
+      "class": "keyword",
+      "query": "Subaru WRX",
+      "filters": {},
+      "relevant": [
+        {
+          "column": "make",
+          "in": [
+            "Subaru"
+          ]
+        },
+        {
+          "column": "model",
+          "in": [
+            "WRX"
+          ]
+        }
+      ]
+    },
+    {
+      "id": "af-suv-heated-camera",
+      "class": "attribute_feature",
+      "query": "SUV with heated seats and a backup camera",
+      "filters": {},
+      "relevant": [
+        {
+          "column": "body_type",
+          "in": [
+            "suv"
+          ]
+        },
+        {
+          "description_contains": "heated seats"
+        },
+        {
+          "description_contains": "a backup camera"
+        }
+      ]
+    },
+    {
+      "id": "af-hybrid-sedan-cruise",
+      "class": "attribute_feature",
+      "query": "hybrid sedan with adaptive cruise control",
+      "filters": {},
+      "relevant": [
+        {
+          "column": "body_type",
+          "in": [
+            "sedan"
+          ]
+        },
+        {
+          "column": "fuel_type",
+          "in": [
+            "hybrid"
+          ]
+        },
+        {
+          "description_contains": "adaptive cruise control"
+        }
+      ]
+    },
+    {
+      "id": "af-diesel-pickup-tow",
+      "class": "attribute_feature",
+      "query": "turbo-diesel pickup truck with a tow package",
+      "filters": {},
+      "relevant": [
+        {
+          "column": "body_type",
+          "in": [
+            "pickup"
+          ]
+        },
+        {
+          "column": "fuel_type",
+          "in": [
+            "diesel"
+          ]
+        },
+        {
+          "description_contains": "a tow package"
+        }
+      ]
+    },
+    {
+      "id": "af-electric-hatch-leather",
+      "class": "attribute_feature",
+      "query": "all-electric hatchback with leather seats",
+      "filters": {},
+      "relevant": [
+        {
+          "column": "body_type",
+          "in": [
+            "hatchback"
+          ]
+        },
+        {
+          "column": "fuel_type",
+          "in": [
+            "electric"
+          ]
+        },
+        {
+          "description_contains": "leather seats"
+        }
+      ]
+    },
+    {
+      "id": "af-minivan-sunroof",
+      "class": "attribute_feature",
+      "query": "minivan with a panoramic sunroof",
+      "filters": {},
+      "relevant": [
+        {
+          "column": "body_type",
+          "in": [
+            "minivan"
+          ]
+        },
+        {
+          "description_contains": "a panoramic sunroof"
+        }
+      ]
+    },
+    {
+      "id": "af-suv-awd-remote",
+      "class": "attribute_feature",
+      "query": "SUV with all-wheel drive and remote start",
+      "filters": {},
+      "relevant": [
+        {
+          "column": "body_type",
+          "in": [
+            "suv"
+          ]
+        },
+        {
+          "description_contains": "all-wheel drive"
+        },
+        {
+          "description_contains": "remote start"
+        }
+      ]
+    },
+    {
+      "id": "af-manual-coupe-sound",
+      "class": "attribute_feature",
+      "query": "manual coupe with a premium sound system",
+      "filters": {},
+      "relevant": [
+        {
+          "column": "body_type",
+          "in": [
+            "coupe"
+          ]
+        },
+        {
+          "column": "transmission",
+          "in": [
+            "manual"
+          ]
+        },
+        {
+          "description_contains": "a premium sound system"
+        }
+      ]
+    },
+    {
+      "id": "af-phev-carplay",
+      "class": "attribute_feature",
+      "query": "plug-in hybrid with Apple CarPlay and Android Auto",
+      "filters": {},
+      "relevant": [
+        {
+          "column": "fuel_type",
+          "in": [
+            "plug_in_hybrid"
+          ]
+        },
+        {
+          "description_contains": "Apple CarPlay and Android Auto"
+        }
+      ]
+    },
+    {
+      "id": "af-wagon-camping",
+      "class": "attribute_feature",
+      "query": "wagon with plenty of cargo room for camping trips",
+      "filters": {},
+      "relevant": [
+        {
+          "column": "body_type",
+          "in": [
+            "wagon"
+          ]
+        },
+        {
+          "description_contains": "camping trips"
+        }
+      ]
+    },
+    {
+      "id": "af-convertible-coastal",
+      "class": "attribute_feature",
+      "query": "convertible for summer weekends and coastal roads",
+      "filters": {},
+      "relevant": [
+        {
+          "column": "body_type",
+          "in": [
+            "convertible"
+          ]
+        },
+        {
+          "description_contains": "coastal roads"
+        }
+      ]
+    },
+    {
+      "id": "af-van-trades",
+      "class": "attribute_feature",
+      "query": "cargo van for trades and deliveries",
+      "filters": {},
+      "relevant": [
+        {
+          "column": "body_type",
+          "in": [
+            "van"
+          ]
+        },
+        {
+          "description_contains": "trades and deliveries"
+        }
+      ]
+    },
+    {
+      "id": "af-sedan-accident-owner",
+      "class": "attribute_feature",
+      "query": "accident-free one owner sedan",
+      "filters": {},
+      "relevant": [
+        {
+          "column": "body_type",
+          "in": [
+            "sedan"
+          ]
+        },
+        {
+          "description_contains": "Accident-free"
+        },
+        {
+          "description_contains": "One owner"
+        }
+      ]
+    },
+    {
+      "id": "af-blindspot-lane",
+      "class": "attribute_feature",
+      "query": "blind-spot monitoring and lane-keeping assist",
+      "filters": {},
+      "relevant": [
+        {
+          "description_contains": "blind-spot monitoring"
+        },
+        {
+          "description_contains": "lane-keeping assist"
+        }
+      ]
+    },
+    {
+      "id": "pp-people-mover",
+      "class": "paraphrase",
+      "query": "spacious people mover for a big household",
+      "filters": {},
+      "relevant": [
+        {
+          "column": "body_type",
+          "in": [
+            "minivan"
+          ]
+        }
+      ]
+    },
+    {
+      "id": "pp-thrifty",
+      "class": "paraphrase",
+      "query": "thrifty with petrol around town",
+      "filters": {},
+      "relevant": [
+        {
+          "column": "fuel_type",
+          "in": [
+            "hybrid",
+            "plug_in_hybrid"
+          ]
+        }
+      ]
+    },
+    {
+      "id": "pp-battery-runabout",
+      "class": "paraphrase",
+      "query": "battery-powered zero-emission runabout",
+      "filters": {},
+      "relevant": [
+        {
+          "column": "fuel_type",
+          "in": [
+            "electric"
+          ]
+        }
+      ]
+    },
+    {
+      "id": "pp-roofless",
+      "class": "paraphrase",
+      "query": "roofless two-seater for warm weather",
+      "filters": {},
+      "relevant": [
+        {
+          "column": "body_type",
+          "in": [
+            "convertible"
+          ]
+        }
+      ]
+    },
+    {
+      "id": "pp-no-collision",
+      "class": "paraphrase",
+      "query": "never been in a collision, spotless past",
+      "filters": {},
+      "relevant": [
+        {
+          "description_contains": "Accident-free"
+        }
+      ]
+    },
+    {
+      "id": "pp-snow-rubber",
+      "class": "paraphrase",
+      "query": "snow rubber on spare wheels thrown in",
+      "filters": {},
+      "relevant": [
+        {
+          "description_contains": "second set of tires"
+        }
+      ]
+    },
+    {
+      "id": "pp-glass-roof",
+      "class": "paraphrase",
+      "query": "glass roof that lets the light in",
+      "filters": {},
+      "relevant": [
+        {
+          "description_contains": "panoramic sunroof"
+        }
+      ]
+    },
+    {
+      "id": "pp-warm-hands",
+      "class": "paraphrase",
+      "query": "warms your hands in January",
+      "filters": {},
+      "relevant": [
+        {
+          "description_contains": "heated steering wheel"
+        }
+      ]
+    },
+    {
+      "id": "pp-white-lines",
+      "class": "paraphrase",
+      "query": "steers itself back between the white lines",
+      "filters": {},
+      "relevant": [
+        {
+          "description_contains": "lane-keeping assist"
+        }
+      ]
+    },
+    {
+      "id": "pp-phone-mirroring",
+      "class": "paraphrase",
+      "query": "phone mirroring on the dashboard screen",
+      "filters": {},
+      "relevant": [
+        {
+          "description_contains": "Apple CarPlay and Android Auto"
+        }
+      ]
+    },
+    {
+      "id": "pp-trailer",
+      "class": "paraphrase",
+      "query": "good for hauling a trailer behind it",
+      "filters": {},
+      "relevant": [
+        {
+          "description_contains_any": [
+            "towing",
+            "tow package"
+          ]
+        }
+      ]
+    },
+    {
+      "id": "fl-sedan-commuter",
+      "class": "filtered",
+      "query": "comfortable commuter",
+      "filters": {
+        "body_type": "sedan"
+      },
+      "relevant": [
+        {
+          "description_contains_any": [
+            "commuting",
+            "commuter"
+          ]
+        }
+      ]
+    },
+    {
+      "id": "fl-toyota-heated",
+      "class": "filtered",
+      "query": "heated seats",
+      "filters": {
+        "make": "Toyota"
+      },
+      "relevant": [
+        {
+          "description_contains": "heated seats"
+        }
+      ]
+    },
+    {
+      "id": "fl-ford-tow",
+      "class": "filtered",
+      "query": "tow package",
+      "filters": {
+        "make": "Ford"
+      },
+      "relevant": [
+        {
+          "description_contains": "a tow package"
+        }
+      ]
+    },
+    {
+      "id": "fl-hybrid-family",
+      "class": "filtered",
+      "query": "family trips",
+      "filters": {
+        "fuel_type": "hybrid"
+      },
+      "relevant": [
+        {
+          "description_contains": "for the family"
+        }
+      ]
+    },
+    {
+      "id": "fl-manual-spirited",
+      "class": "filtered",
+      "query": "weekend drives on spirited back roads",
+      "filters": {
+        "transmission": "manual"
+      },
+      "relevant": [
+        {
+          "description_contains": "spirited back roads"
+        }
+      ]
+    },
+    {
+      "id": "fl-honda-accident",
+      "class": "filtered",
+      "query": "accident-free clean history report",
+      "filters": {
+        "make": "Honda"
+      },
+      "relevant": [
+        {
+          "description_contains": "Accident-free"
+        }
+      ]
+    },
+    {
+      "id": "fl-electric-charging",
+      "class": "filtered",
+      "query": "charging at home",
+      "filters": {
+        "fuel_type": "electric"
+      },
+      "relevant": [
+        {
+          "description_contains": "Charging at home"
+        }
+      ]
+    },
+    {
+      "id": "fl-suv-gravel",
+      "class": "filtered",
+      "query": "gravel roads and off-road trails",
+      "filters": {
+        "body_type": "suv"
+      },
+      "relevant": [
+        {
+          "description_contains": "gravel roads"
+        }
+      ]
+    },
+    {
+      "id": "fl-subaru-winter",
+      "class": "filtered",
+      "query": "winter roads",
+      "filters": {
+        "make": "Subaru"
+      },
+      "relevant": [
+        {
+          "description_contains": "winter"
+        }
+      ]
+    },
+    {
+      "id": "fl-kia-warranty",
+      "class": "filtered",
+      "query": "remaining manufacturer warranty",
+      "filters": {
+        "make": "Kia"
+      },
+      "relevant": [
+        {
+          "description_contains": "manufacturer warranty"
+        }
+      ]
+    }
+  ]
+}

@@ -91,6 +91,8 @@ function hybridIds(string $query, int $limit = 10, array $filters = []): array
  */
 function rankedCase(): array
 {
+    // E contains only one of the two terms, so the case needs the OR parser to have it in the full-text list.
+    config(['search.fulltext.parser' => 'or']);
     app()->instance(Embedder::class, new FixedQueryEmbedder(queryVector()));
 
     $a = Listing::factory()->create(['title' => 'zephyr quasar', 'make' => 'Make', 'model' => 'Model', 'description' => 'text']);

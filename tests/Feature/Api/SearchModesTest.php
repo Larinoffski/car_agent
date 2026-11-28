@@ -53,13 +53,13 @@ it('finds in fulltext mode what the text contains and in vector mode what the em
     $unembedded = modeListing('zephyr quasar', embed: false);
     $embedded = modeListing('zephyr nebula');
 
-    expect(modeIds('/api/v1/listings/search?q=zephyr+quasar&mode=fulltext'))->toBe([$unembedded->id, $embedded->id])
-        ->and(modeIds('/api/v1/listings/search?q=zephyr+quasar&mode=vector'))->toBe([$embedded->id])
-        ->and(modeIds('/api/v1/listings/search?q=zephyr+quasar&mode=hybrid'))->toContain($unembedded->id, $embedded->id);
+    expect(modeIds('/api/v1/listings/search?q=zephyr&mode=fulltext'))->toBe([$unembedded->id, $embedded->id])
+        ->and(modeIds('/api/v1/listings/search?q=zephyr&mode=vector'))->toBe([$embedded->id])
+        ->and(modeIds('/api/v1/listings/search?q=zephyr&mode=hybrid'))->toContain($unembedded->id, $embedded->id);
 });
 
 it('returns active listings only in every mode', function (string $mode) {
-    $active = modeListing('zephyr quasar');
+    $active = modeListing('zephyr quasar nebula');
     modeListing('zephyr quasar nebula', ['status' => 'sold']);
 
     expect(modeIds("/api/v1/listings/search?q=zephyr+quasar+nebula&mode={$mode}"))->toBe([$active->id]);

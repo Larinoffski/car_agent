@@ -16,7 +16,7 @@ COMPOSE := docker compose -f compose.yaml -f compose.$(ENV).yaml \
 PHPSTAN = $(COMPOSE) run --rm --no-deps app vendor/bin/phpstan analyse --memory-limit=1G
 
 .DEFAULT_GOAL := help
-.PHONY: help config build up down ps logs sh artisan composer test seed embed smoke lint phpstan psalm format pre-commit hooks sync
+.PHONY: help config build up down ps logs sh artisan composer test seed embed retrieval-eval smoke lint phpstan psalm format pre-commit hooks sync
 
 help: ## Show available targets
 	@grep -E '^[a-zA-Z_-]+:.*## ' $(MAKEFILE_LIST) | awk -F':.*## ' '{printf "  %-10s %s\n", $$1, $$2}'
@@ -56,6 +56,9 @@ seed: ## Replace listings with synthetic data (stack must be up): make seed ARGS
 
 embed: ## Embed listings that have no current embedding (stack must be up): make embed ARGS="--sync --all"
 	$(COMPOSE) exec app php artisan listings:embed $(ARGS)
+
+retrieval-eval: ## Recall, MRR and nDCG of the three search modes on the golden set (stack must be up): make retrieval-eval ARGS="--rrf-k=20"
+	$(COMPOSE) exec app php artisan listings:retrieval-eval $(ARGS)
 
 smoke: ## Request /up through nginx from inside the compose network, fail unless it is 200 (stack must be up)
 	@code=$$($(COMPOSE) exec -T nginx curl -s -o /dev/null -w '%{http_code}' \
