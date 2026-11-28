@@ -31,10 +31,10 @@ class EmbedListingsCommand extends Command
 
         $force = (bool) $this->option('all');
         $sync = (bool) $this->option('sync');
-        $embedded = $unchanged = $empty = $batches = 0;
+        $embedded = $unchanged = $empty = $skipped = $batches = 0;
         $started = microtime(true);
 
-        Listing::query()->select('id')->chunkById($batch, function (Collection $listings) use ($force, $sync, &$embedded, &$unchanged, &$empty, &$batches): void {
+        Listing::query()->select('id')->chunkById($batch, function (Collection $listings) use ($force, $sync, &$embedded, &$unchanged, &$empty, &$skipped, &$batches): void {
             /** @var list<int> $ids */
             $ids = $listings->pluck('id')->all();
             $batches++;
@@ -50,10 +50,15 @@ class EmbedListingsCommand extends Command
             $embedded += $result->embedded;
             $unchanged += $result->unchanged;
             $empty += $result->empty;
+            $skipped += $result->skipped;
         });
 
         if ($sync) {
-            $this->info(sprintf('Embedded %d, unchanged %d, empty %d. %d batches in %.1f s.', $embedded, $unchanged, $empty, $batches, microtime(true) - $started));
+            $this->info(sprintf('Embedded %d, unchanged %d, empty %d, skipped %d. %d batches in %.1f s.', $embedded, $unchanged, $empty, $skipped, $batches, microtime(true) - $started));
+
+            if ($skipped > 0) {
+                $this->warn('Skipped listings were locked by another worker, deleted or edited during the run. Run the command again to embed them.');
+            }
         } else {
             $this->info("Queued {$batches} batches; run a queue worker to process them. Counts are logged per batch.");
         }
