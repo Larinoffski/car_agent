@@ -101,6 +101,67 @@ paths:
               schema: { $ref: "#/components/schemas/ValidationError" }
         "500":
           $ref: "#/components/responses/ServerError"
+  /api/v1/listings/search:
+    get:
+      summary: Search active listings by meaning of a text query
+      description: |
+        Embeds `q` and returns the active listings whose embedding is closest to it by cosine similarity, closest
+        first, each with its dealer embedded and a `score`. There is no pagination: the response holds at most
+        `limit` listings. Listings that are not embedded yet are not found. Filters are optional, exact and
+        combine with AND. A `q` without any letter or digit has no meaning to match and gives an empty `data`.
+      operationId: searchListings
+      tags: [Listings]
+      parameters:
+        - name: q
+          in: query
+          required: true
+          description: Free text. Must not contain a NUL byte and must be valid UTF-8.
+          schema: { type: string, minLength: 1, maxLength: 200 }
+          example: family SUV with all-wheel drive and a hybrid engine
+        - name: limit
+          in: query
+          schema: { type: integer, minimum: 1, maximum: 50, default: 10 }
+        - name: make
+          in: query
+          description: Must not contain a NUL byte and must be valid UTF-8.
+          schema: { type: string, maxLength: 64 }
+          example: Toyota
+        - name: model
+          in: query
+          description: Must not contain a NUL byte and must be valid UTF-8.
+          schema: { type: string, maxLength: 64 }
+          example: RAV4
+        - name: body_type
+          in: query
+          schema: { $ref: "#/components/schemas/BodyType" }
+        - name: transmission
+          in: query
+          schema: { $ref: "#/components/schemas/Transmission" }
+        - name: fuel_type
+          in: query
+          schema: { $ref: "#/components/schemas/FuelType" }
+        - name: dealer_id
+          in: query
+          schema: { type: integer, minimum: 1 }
+      responses:
+        "200":
+          description: The closest listings, closest first.
+          content:
+            application/json:
+              schema:
+                type: object
+                required: [data]
+                properties:
+                  data:
+                    type: array
+                    items: { $ref: "#/components/schemas/ListingHit" }
+        "422":
+          description: A query parameter is missing or invalid.
+          content:
+            application/json:
+              schema: { $ref: "#/components/schemas/ValidationError" }
+        "500":
+          $ref: "#/components/responses/ServerError"
   /api/v1/listings/{id}:
     get:
       summary: Get one listing
@@ -213,6 +274,18 @@ components:
         status: { $ref: "#/components/schemas/ListingStatus" }
         created_at: { type: string, format: date-time }
         updated_at: { type: string, format: date-time }
+    ListingHit:
+      description: A listing found by a search, with how close it is to the query.
+      allOf:
+        - $ref: "#/components/schemas/Listing"
+        - type: object
+          required: [score]
+          properties:
+            score:
+              type: number
+              minimum: 0
+              maximum: 1
+              description: Cosine similarity between the query and the listing; 1 is the closest. Negative similarities are reported as 0.
     ListingPage:
       type: object
       required: [data, links, meta]
