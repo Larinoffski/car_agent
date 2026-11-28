@@ -83,6 +83,46 @@ Runtime: `fpm` by default, from `APP_RUNTIME` in the committed env file of the e
 
 Tests: `make test` runs Pest in the `app` container of the running stack. Locally that is the `local` stack with the settings in `phpunit.xml` switching the application to `testing` and to the `car_agent_test` database in the same Postgres container (ADR 0006); CI runs the `test` environment, where that database is the only one.
 
+## Modules
+
+Domain code lives in `app/Modules/<Module>` (ADR 0036); `app/Shared` holds the swap-point contracts.
+
+| Module | Contents |
+|---|---|
+| `Listings` | Models `Dealer` and `Listing`, enums (`BodyType`, `Transmission`, `FuelType`, `ListingStatus`, `ListingSort`), `Http` (`ListingController`, `ListingIndexRequest`, `ListingResource`, `DealerResource`), `Seeding` (catalogue, generator, seeder), the `listings:seed` command, `ListingsServiceProvider`. |
+| `Leads` | Model `Lead` and enum `LeadStatus`; the table only, no endpoints yet. |
+
+Migrations are in `database/migrations`, factories in `database/factories` (`DealerFactory`, `ListingFactory`, `LeadFactory`).
+
+## Data model
+
+```
+dealers 1 ──< listings 1 ──< leads
+```
+
+| Table | Columns |
+|---|---|
+| `dealers` | `id`, `name`, `city`, `province` (`char(2)`), `phone`, `email`, timestamps |
+| `listings` | `id`, `dealer_id` (FK, indexed), `make`, `model`, `year` (`smallint`), `mileage_km` (`integer`, `>= 0`), `price_cents` (`bigint`, `>= 0`, ADR 0040), `body_type`, `transmission`, `fuel_type`, `title`, `description` (`text`), `status` (`active` default, `sold`), timestamps |
+| `leads` | `id`, `listing_id` (FK, indexed), `contact_name`, `email`, `phone` (nullable), `message` (nullable), `status` (`new` default, `sent`), timestamps |
+
+Enum columns are `varchar` with a check constraint listing the allowed values; the models cast them to backed PHP enums. Foreign keys cascade on delete. Indexes on `listings`: the primary key, `dealer_id`, and `(created_at, id)` and `(price_cents, id)` for the cursor orderings (ADR 0039). The filter columns (`make`, `model`, `year`, `status`, `body_type`, `transmission`, `fuel_type`, `mileage_km`) are not indexed yet; a later stage adds indexes for them and measures the queries with `EXPLAIN`.
+
+## API
+
+The contract is `openapi/openapi.yaml`; it changes before the code does (ADR 0021). The read API is public in the MVP (ADR 0037) and every `/api/*` response is JSON, errors included (ADR 0038). Routes are in `routes/api.php` under `/api/v1`.
+
+| Route name | Request | Notes |
+|---|---|---|
+| `api.v1.listings.index` | `GET /api/v1/listings` | Active listings only. Filters `make`, `model`, `year_min`, `year_max`, `price_min`, `price_max` (cents), `mileage_max`, `body_type`, `transmission`, `fuel_type`, `dealer_id`; `sort` = `newest` (default), `price_asc`, `price_desc`; cursor pagination with `cursor` and `per_page` (default 20, 1 to 100), ADR 0039. Validated by `ListingIndexRequest` (422 with field errors). The dealer is embedded and loaded with one extra query, whatever the page size. |
+| `api.v1.listings.show` | `GET /api/v1/listings/{id}` | One listing with its dealer; sold listings included; 404 as JSON for an unknown id. |
+
+Feature tests in `tests/Feature/Api` check every response against the contract (ADR 0041).
+
+## Synthetic data
+
+`make seed` (`php artisan listings:seed`) replaces dealers, listings and leads with deterministic synthetic data (ADR 0042): options `--count` (default 20000), `--dealers` (200), `--seed` (1), `--chunk` (1000).
+
 ## Swap points
 
 ADR 0022 lists them; one environment variable selects each implementation, code does not change. The defaults need no optional service and no secret. Where Laravel has a driver system it is used as is; elsewhere `App\Shared\SharedServiceProvider` binds the implementation chosen by config (ADR 0032, 0033). Options without an implementation are stubs that throw `App\Shared\DriverNotImplemented`.

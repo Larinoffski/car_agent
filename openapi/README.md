@@ -8,4 +8,4 @@
 
 ## Validation
 
-Not configured yet: a linter for the spec and response validation in feature tests come with the test tooling.
+Feature tests in `tests/Feature/Api` validate every response against `openapi.yaml` with `hotmeteor/spectator` (`assertValidResponse(<status>)`, configured in `tests/Pest.php`; ADR 0041). A response that differs from the contract, or a spec that is not valid YAML, fails `make test`. Requests are not validated. A linter for the spec itself is not configured yet.

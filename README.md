@@ -38,6 +38,26 @@ make up COMPOSE_PROFILES=rabbitmq            # or only one profile
 
 A profile only starts the service. To use it, select the driver, for example `EVENT_BUS_DRIVER=rabbitmq` (domain events through RabbitMQ), `QUEUE_CONNECTION=redis` (jobs through Redis, processed by the `horizon` service) or `CACHE_STORE=redis`. Driver variables are non-secret configuration, so they belong in the committed `envs/<env>.env` of the environment (ADR 0010): edit the file yourself, for example set `EVENT_BUS_DRIVER=rabbitmq` in `envs/local.env`, then `make up`. The secrets file `envs/secrets/<env>.env` is only for the keys listed in `envs/secrets.env.example`. `LLM_PROVIDER`, `EMBEDDING_PROVIDER` and `VECTOR_STORE` default to `fake`, `fake` and `pgvector`; the other options are stubs that throw `DriverNotImplemented` naming the driver. RabbitMQ management UI: http://127.0.0.1:15673 (user and password from `envs/mock.env`, or from your secrets file).
 
+## Listings API
+
+The stack serves a public, read-only API over car listings. The contract is `openapi/openapi.yaml`; with `make up` Swagger UI renders it at http://localhost:8081.
+
+```sh
+make artisan CMD="migrate"
+make seed                                   # 20000 listings and 200 dealers, the same every time
+make seed ARGS="--count=1000 --dealers=20 --seed=2"
+```
+
+`make seed` replaces all dealers, listings and leads; the same `--seed` gives the same data.
+
+```sh
+curl 'http://127.0.0.1:8080/api/v1/listings?make=Toyota&year_min=2020&sort=price_asc&per_page=5'
+curl 'http://127.0.0.1:8080/api/v1/listings?cursor=<meta.next_cursor from the previous response>'   # or follow links.next
+curl http://127.0.0.1:8080/api/v1/listings/1
+```
+
+Filters: `make`, `model`, `year_min`, `year_max`, `price_min`, `price_max` (in cents), `mileage_max` (km), `body_type`, `transmission`, `fuel_type`, `dealer_id`. Sorts: `newest` (default), `price_asc`, `price_desc`. Errors are JSON: 422 with field errors for bad input, 404 for an unknown id. Details: [docs/architecture.md](docs/architecture.md).
+
 Environments and secrets: [envs/README.md](envs/README.md). Architecture: [docs/architecture.md](docs/architecture.md). `make help` lists all targets.
 
 ## Project structure
