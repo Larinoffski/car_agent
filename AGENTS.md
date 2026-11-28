@@ -4,7 +4,7 @@ Guidance for AI coding agents (Claude Code, Codex, Cursor) and humans working in
 
 ## Overview
 
-TBD: one-paragraph project description.
+Car marketplace assistant on Laravel 12. It searches listings (full-text, vector and hybrid search), retrieves passages from dealer documents, and runs an LLM agent with tool calling on top of both; the agent creates a dealer lead only after the user confirms. PostgreSQL with pgvector is the primary database and the default vector store. Every external technology sits behind a driver selected by one environment variable (`docs/adr/0022-switchable-drivers.md`); the defaults need no optional service and no secret.
 
 ## Commands
 
