@@ -26,7 +26,7 @@ return [
     'pgvector' => [
         'hnsw' => ['m' => 16, 'ef_construction' => 64],
         'ef_search' => (int) env('VECTOR_EF_SEARCH', 40),
-        'iterative_scan' => env('VECTOR_ITERATIVE_SCAN', 'strict_order'),
+        'iterative_scan' => env('VECTOR_ITERATIVE_SCAN', 'relaxed_order'),
     ],
 
 ];

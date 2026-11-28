@@ -123,7 +123,7 @@ class VectorBenchmarkCommand extends Command
         $exactMs = [];
         foreach ($queries as $i => $vector) {
             $started = hrtime(true);
-            $exact[$i] = $this->exactIds($db, $vector, []);
+            $exact[$i] = $this->exactScores($db, $vector, []);
             $exactMs[] = (hrtime(true) - $started) / 1e6;
         }
 
@@ -146,9 +146,9 @@ class VectorBenchmarkCommand extends Command
                 $latencies = [];
                 foreach ($queries as $i => $vector) {
                     $started = hrtime(true);
-                    $ids = $this->ids($store->nearest('listings', $vector, self::K));
+                    $found = $store->nearest('listings', $vector, self::K);
                     $latencies[] = (hrtime(true) - $started) / 1e6;
-                    $recalls[] = $this->recall($exact[$i], $ids);
+                    $recalls[] = $this->recall($exact[$i], $found);
                 }
 
                 $recallRows[] = [$this->label($build, $default), (string) $efSearch, sprintf('%.3f', array_sum($recalls) / count($recalls)), $this->ms($this->median($latencies)), $this->ms($this->percentile($latencies, 95))];
@@ -176,7 +176,13 @@ class VectorBenchmarkCommand extends Command
         [$make, $bodyType, $matching] = $this->selectiveFilter($db);
         $filter = ['status' => 'active', 'make' => $make, 'body_type' => $bodyType];
         $efSearch = config()->integer('vector.pgvector.ef_search');
-        $exact = array_map(fn (array $vector): array => $this->exactIds($db, $vector, $filter), $queries);
+        $exact = [];
+        $exactMs = [];
+        foreach ($queries as $i => $vector) {
+            $started = hrtime(true);
+            $exact[$i] = $this->exactScores($db, $vector, $filter);
+            $exactMs[] = (hrtime(true) - $started) / 1e6;
+        }
 
         $rows = [];
         foreach (self::ITERATIVE_MODES as $mode) {
@@ -190,10 +196,10 @@ class VectorBenchmarkCommand extends Command
             $latencies = [];
             foreach ($queries as $i => $vector) {
                 $started = hrtime(true);
-                $ids = $this->ids($store->nearest('listings', $vector, self::K, $filter));
+                $found = $store->nearest('listings', $vector, self::K, $filter);
                 $latencies[] = (hrtime(true) - $started) / 1e6;
-                $returned[] = count($ids);
-                $recalls[] = $this->recall($exact[$i], $ids);
+                $returned[] = count($found);
+                $recalls[] = $this->recall($exact[$i], $found);
             }
 
             $rows[] = [$mode, sprintf('%.2f', array_sum($returned) / count($returned)), (string) min([...$returned, self::K]), sprintf('%.3f', array_sum($recalls) / count($recalls)), $this->ms($this->median($latencies)), $this->ms($this->percentile($latencies, 95))];
@@ -201,6 +207,7 @@ class VectorBenchmarkCommand extends Command
 
         $this->line(sprintf('## Filtered search: make = %s, body_type = %s, status = active (%d matching rows), limit %d, ef_search %d, index %s', $make, $bodyType, $matching, self::K, $efSearch, $this->label($default, $default)));
         $this->line('');
+        $rows[] = ['exact (sequential scan)', (string) self::K, (string) self::K, '1.000', $this->ms($this->median($exactMs)), $this->ms($this->percentile($exactMs, 95))];
         $this->markdownTable(['iterative_scan', 'rows returned (mean)', 'rows returned (min)', 'recall@10', 'median ms', 'p95 ms'], $rows);
         $this->line('');
     }
@@ -233,11 +240,13 @@ class VectorBenchmarkCommand extends Command
     }
 
     /**
+     * Cosine similarities of the exact top K, best first: the same expression PgvectorStore selects as the score.
+     *
      * @param  list<float>  $vector
      * @param  array<string, string>  $filter
-     * @return list<int>
+     * @return list<float>
      */
-    private function exactIds(DatabaseManager $db, array $vector, array $filter): array
+    private function exactScores(DatabaseManager $db, array $vector, array $filter): array
     {
         $where = ['embedding IS NOT NULL'];
         $bindings = [];
@@ -245,8 +254,9 @@ class VectorBenchmarkCommand extends Command
             $where[] = "{$column} = ?";
             $bindings[] = $value;
         }
-        $sql = 'SELECT id FROM listings WHERE '.implode(' AND ', $where).' ORDER BY embedding <=> ?::vector, id LIMIT ?';
-        $bindings = [...$bindings, '['.implode(',', $vector).']', self::K];
+        $literal = '['.implode(',', $vector).']';
+        $sql = 'SELECT 1 - (embedding <=> ?::vector) AS score FROM listings WHERE '.implode(' AND ', $where).' ORDER BY embedding <=> ?::vector LIMIT ?';
+        $bindings = [$literal, ...$bindings, $literal, self::K];
 
         return $db->connection()->transaction(function (Connection $connection) use ($sql, $bindings): array {
             // Without index scans the planner can only read the table in full and sort: exact search.
@@ -257,26 +267,27 @@ class VectorBenchmarkCommand extends Command
                 throw new RuntimeException('The exact query still uses the HNSW index; the baseline would not be exact.');
             }
 
-            return array_map(static fn (mixed $id): int => is_numeric($id) ? (int) $id : 0, array_column($connection->select($sql, $bindings), 'id'));
+            return array_map(static fn (mixed $score): float => is_numeric($score) ? (float) $score : 0.0, array_column($connection->select($sql, $bindings), 'score'));
         });
     }
 
     /**
-     * @param  list<VectorMatch>  $matches
-     * @return list<int>
-     */
-    private function ids(array $matches): array
-    {
-        return array_map(static fn (VectorMatch $match): int => (int) $match->key, $matches);
-    }
-
-    /**
-     * @param  list<int>  $exact
-     * @param  list<int>  $found
+     * Recall that does not punish ties: many listings share one text pattern, so several have exactly the same
+     * similarity. A found listing counts when it is at least as close as the exact K-th one.
+     *
+     * @param  list<float>  $exact
+     * @param  list<VectorMatch>  $found
      */
     private function recall(array $exact, array $found): float
     {
-        return $exact === [] ? 1.0 : count(array_intersect($exact, $found)) / count($exact);
+        if ($exact === []) {
+            return 1.0;
+        }
+
+        $threshold = $exact[array_key_last($exact)] - 1e-9;
+        $hits = count(array_filter($found, static fn (VectorMatch $match): bool => $match->score >= $threshold));
+
+        return min($hits, count($exact)) / count($exact);
     }
 
     /**
