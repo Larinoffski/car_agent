@@ -34,4 +34,16 @@ return [
         'max_result_bytes' => (int) env('AGENT_TOOL_MAX_RESULT_BYTES', 8000),
     ],
 
+    /*
+    | The chat API (docs/agent.md, ADR 0057). 'tools' are the tools a chat run may use, by name, comma-separated in
+    | the variable. 'history_max_chars' bounds what is sent to the model of the stored conversation: the most recent
+    | messages whose JSON content adds up to this many characters, cut at the start of a turn. 'rate_limit_per_minute'
+    | is per client address for POST /api/v1/chat, which can cost several model calls per request.
+    */
+    'chat' => [
+        'tools' => array_values(array_filter(array_map('trim', explode(',', (string) env('AGENT_CHAT_TOOLS', 'search_listings,get_listing,compare_listings,search_docs,create_dealer_lead'))))),
+        'history_max_chars' => (int) env('AGENT_CHAT_HISTORY_MAX_CHARS', 60000),
+        'rate_limit_per_minute' => (int) env('AGENT_CHAT_RATE_LIMIT_PER_MINUTE', 10),
+    ],
+
 ];
