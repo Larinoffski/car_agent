@@ -42,6 +42,12 @@ class Conversation extends Model
         return self::query()->where('public_id', $publicId)->lockForUpdate()->first() ?? throw new ConversationNotFound;
     }
 
+    /** Finds the conversation by its public id, without a lock; for reads. */
+    public static function byPublicId(string $publicId): self
+    {
+        return (Str::isUuid($publicId) ? self::query()->where('public_id', $publicId)->first() : null) ?? throw new ConversationNotFound;
+    }
+
     /** The position the next message of the conversation takes. */
     public function nextMessagePosition(): int
     {

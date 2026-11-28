@@ -27,6 +27,8 @@ class AppServiceProvider extends ServiceProvider
         // Both search endpoints run the embedder and an index scan per call, so they share the allowance but not the
         // counter: a client that has used up one can still call the other.
         RateLimiter::for('listing-search', fn (Request $request): Limit => Limit::perMinute(config()->integer('vector.search.rate_limit_per_minute'))->by((string) $request->ip()));
+        // The chat runs the model, up to several calls per request, so it has a stricter allowance of its own.
+        RateLimiter::for('chat', fn (Request $request): Limit => Limit::perMinute(config()->integer('agent.chat.rate_limit_per_minute'))->by((string) $request->ip()));
         RateLimiter::for('knowledge-search', fn (Request $request): Limit => Limit::perMinute(config()->integer('vector.search.rate_limit_per_minute'))->by((string) $request->ip()));
     }
 }
