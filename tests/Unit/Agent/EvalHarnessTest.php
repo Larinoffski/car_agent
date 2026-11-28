@@ -167,3 +167,30 @@ it('compares an argument that is a list by equality', function () {
     expect(Expectations::failures($case, harnessResult([harnessCall('a', ['ids' => [5, 6]])]), harnessWorld()))->toBe([])
         ->and(Expectations::failures($case, harnessResult([harnessCall('a', ['ids' => [6, 5]])]), harnessWorld()))->not->toBe([]);
 });
+
+// Conversations in the evals
+
+it('loads a case that runs through a stored conversation and has follow-up turns', function () {
+    $case = harnessCase(['stop_cause' => 'completed'], [
+        'persist' => true,
+        'followups' => [['user_message' => 'And now?', 'turns' => [], 'expect' => ['steps' => 1]]],
+    ]);
+
+    expect($case->persist)->toBeTrue()
+        ->and($case->followups)->toBe([['user_message' => 'And now?', 'turns' => [], 'expect' => ['steps' => 1]]])
+        ->and(harnessCase([])->persist)->toBeFalse()
+        ->and(harnessCase([])->followups)->toBe([]);
+});
+
+it('refuses follow-ups that lack a part, and history in a stored conversation', function () {
+    expect(fn () => harnessCase([], ['persist' => true, 'followups' => [['user_message' => 'x']]]))->toThrow(InvalidArgumentException::class, 'followups')
+        ->and(fn () => harnessCase([], ['followups' => [['user_message' => 'x', 'turns' => [], 'expect' => []]]]))->toThrow(InvalidArgumentException::class, 'persist')
+        ->and(fn () => harnessCase([], ['persist' => true, 'history' => [['role' => 'user', 'text' => 'x']]]))->toThrow(InvalidArgumentException::class, 'history');
+});
+
+it('checks the expectations it is given instead of those of the case, for a follow-up', function () {
+    $case = harnessCase(['stop_cause' => 'step_limit']);
+
+    expect(Expectations::failures($case, harnessResult(), harnessWorld(), ['stop_cause' => 'completed']))->toBe([])
+        ->and(Expectations::failures($case, harnessResult(), harnessWorld()))->not->toBe([]);
+});
