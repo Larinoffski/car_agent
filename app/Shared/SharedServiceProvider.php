@@ -2,6 +2,7 @@
 
 namespace App\Shared;
 
+use App\Modules\Agent\Llm\RuleBasedLlmClient;
 use App\Shared\Embedding\Embedder;
 use App\Shared\Embedding\FakeEmbedder;
 use App\Shared\Embedding\OpenAiEmbedder;
@@ -57,6 +58,8 @@ class SharedServiceProvider extends ServiceProvider
         $this->app->scoped(FakeLlmClient::class);
         $this->app->scoped(LlmClient::class, fn (Application $app): LlmClient => match (self::setting('llm.provider')) {
             'fake' => $app->make(FakeLlmClient::class),
+            // A mock for trying the chat by hand without a provider key; see its class and ADR 0059.
+            'rule_based' => new RuleBasedLlmClient,
             'anthropic' => new AnthropicLlmClient,
             'openai' => new OpenAiLlmClient,
             default => self::unknown('LLM_PROVIDER'),
