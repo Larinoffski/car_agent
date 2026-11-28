@@ -354,7 +354,10 @@ paths:
         "409":
           $ref: "#/components/responses/ConversationBusy"
         "422":
-          description: The message is missing, empty, longer than 2000 characters or not valid text (a NUL byte).
+          description: |
+            The message is missing, empty, longer than 2000 characters, not valid text (a NUL byte), or starts with
+            `[action outcome]`, which is reserved for the notices the application writes into a conversation (letter case
+            and leading white space do not matter).
           content:
             application/json:
               schema: { $ref: "#/components/schemas/ValidationError" }
