@@ -10,8 +10,12 @@
         "ext-pdo": "*",
         "ext-pdo_pgsql": "*",
         "laravel/framework": "^12.0",
+        "laravel/horizon": "^5.52",
         "laravel/octane": "^2.26",
-        "laravel/tinker": "^2.10.1"
+        "laravel/scout": "^11.11",
+        "laravel/tinker": "^2.10.1",
+        "php-amqplib/php-amqplib": "^3",
+        "predis/predis": "^3.8"
     },
     "require-dev": {
         "fakerphp/faker": "^1.23",
