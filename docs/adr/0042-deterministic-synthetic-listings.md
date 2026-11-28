@@ -24,4 +24,4 @@ Later stages measure search (indexes, full-text, vectors) and compare results be
 
 ## Consequences
 
-The command destroys existing dealers, listings and leads (it asks for `--force` in production). Changing the catalogue or the phrase lists changes the data for every seed value.
+The command destroys existing dealers, listings and leads (it needs `--force` outside local and testing). Changing the catalogue or the phrase lists changes the data for every seed value.

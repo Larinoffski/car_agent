@@ -121,7 +121,7 @@ Feature tests in `tests/Feature/Api` check every response against the contract (
 
 ## Synthetic data
 
-`make seed` (`php artisan listings:seed`) replaces dealers, listings and leads with deterministic synthetic data (ADR 0042): options `--count` (default 20000), `--dealers` (200), `--seed` (1), `--chunk` (1000).
+`make seed` (`php artisan listings:seed`) replaces dealers, listings and leads with deterministic synthetic data (ADR 0042): options `--count` (default 20000), `--dealers` (200), `--seed` (1), `--chunk` (1000, at most 4000), `--force` (required outside local and testing).
 
 ## Swap points
 
