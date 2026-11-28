@@ -3,6 +3,8 @@
 use App\Modules\Listings\Models\Dealer;
 use App\Modules\Listings\Models\Listing;
 use Illuminate\Support\Facades\DB;
+use Illuminate\Support\Facades\Route;
+use Spectator\Spectator;
 
 /**
  * Ids of every listing on every page, following links.next from the first request.
@@ -250,4 +252,91 @@ it('runs the same number of queries whatever the page size', function () {
     $many = $count(50);
 
     expect($many)->toBe($few)->and($many)->toBeLessThanOrEqual(2);
+});
+
+function cursorOf(array $parameters): string
+{
+    return rtrim(strtr(base64_encode((string) json_encode($parameters)), '+/', '-_'), '=');
+}
+
+it('rejects a cursor taken from another sort with 422', function (string $from, string $to) {
+    Listing::factory()->count(6)->create();
+
+    $cursor = test()->getJson("/api/v1/listings?per_page=2&sort=$from")->json('meta.next_cursor');
+
+    test()->getJson("/api/v1/listings?per_page=2&sort=$to&cursor=$cursor")
+        ->assertUnprocessable()
+        ->assertValidResponse(422)
+        ->assertJsonValidationErrors('cursor');
+})->with([
+    'price to newest' => ['price_asc', 'newest'],
+    'newest to price' => ['newest', 'price_asc'],
+]);
+
+it('rejects a forged cursor with 422', function (string $sort, array $parameters) {
+    $this->getJson("/api/v1/listings?sort=$sort&cursor=".cursorOf($parameters))
+        ->assertUnprocessable()
+        ->assertValidResponse(422)
+        ->assertJsonValidationErrors('cursor');
+})->with([
+    'newest, date is text' => ['newest', ['created_at' => 'x', 'id' => 1, '_pointsToNextItems' => true]],
+    'newest, date has a time zone' => ['newest', ['created_at' => '2026-10-31T21:21:25Z', 'id' => 1, '_pointsToNextItems' => true]],
+    'newest, id is text' => ['newest', ['created_at' => '2026-10-31 21:21:25', 'id' => 'abc', '_pointsToNextItems' => true]],
+    'newest, id is an array' => ['newest', ['created_at' => '2026-10-31 21:21:25', 'id' => [1], '_pointsToNextItems' => true]],
+    'newest, id missing' => ['newest', ['created_at' => '2026-10-31 21:21:25', '_pointsToNextItems' => true]],
+    'newest, direction missing' => ['newest', ['created_at' => '2026-10-31 21:21:25', 'id' => 1]],
+    'price, price is text' => ['price_asc', ['price_cents' => 'abc', 'id' => 1, '_pointsToNextItems' => true]],
+    'price, price is negative' => ['price_desc', ['price_cents' => -1, 'id' => 1, '_pointsToNextItems' => true]],
+    'price, id is huge text' => ['price_asc', ['price_cents' => 5, 'id' => '99999999999999999999', '_pointsToNextItems' => true]],
+    'price, id is a float' => ['price_asc', ['price_cents' => 5, 'id' => 1.5, '_pointsToNextItems' => true]],
+    'not an object' => ['newest', [1, 2, 3]],
+]);
+
+it('rejects a cursor longer than 2048 characters with 422', function () {
+    $this->getJson('/api/v1/listings?cursor='.str_repeat('a', 2049))
+        ->assertUnprocessable()
+        ->assertValidResponse(422)
+        ->assertJsonValidationErrors('cursor');
+});
+
+it('rejects a NUL byte in make and model with 422', function (string $field, string $value) {
+    $this->getJson("/api/v1/listings?$field=$value")
+        ->assertUnprocessable()
+        ->assertValidResponse(422)
+        ->assertJsonValidationErrors($field);
+})->with([
+    'make NUL' => ['make', '%00'],
+    'make NUL inside' => ['make', 'To%00yota'],
+    'make NUL at the end' => ['make', 'Toyota%00'],
+    'model NUL' => ['model', '%00'],
+]);
+
+it('rejects invalid UTF-8 in make and model with 422', function (string $field, string $value) {
+    // Spectator cannot JSON-encode these bytes when it checks the request, so it is switched off here.
+    Spectator::reset();
+
+    $this->getJson("/api/v1/listings?$field=$value")
+        ->assertUnprocessable()
+        ->assertJsonValidationErrors($field);
+})->with([
+    'make bytes' => ['make', '%FF'],
+    'make truncated sequence' => ['make', 'Toy%E3%81'],
+    'model bytes' => ['model', '%C3%28'],
+]);
+
+it('keeps unexpected failures free of internals when debug is off', function () {
+    config(['app.debug' => false]);
+    Route::middleware('api')->get('/api/v1/boom', fn () => throw new RuntimeException('secret detail'));
+
+    $this->get('/api/v1/boom', ['Accept' => 'text/html'])
+        ->assertStatus(500)
+        ->assertExactJson(['message' => 'Server Error']);
+});
+
+it('keeps a 404 free of a trace when debug is off', function () {
+    config(['app.debug' => false]);
+
+    $this->getJson('/api/v1/listings/999999')
+        ->assertNotFound()
+        ->assertExactJson(['message' => 'Listing not found.']);
 });
