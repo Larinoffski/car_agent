@@ -4,6 +4,7 @@ namespace App\Modules\Knowledge;
 
 use App\Modules\Knowledge\Chunking\Chunker;
 use App\Modules\Knowledge\Console\IndexDocumentsCommand;
+use App\Modules\Knowledge\Console\RetrievalEvalCommand;
 use App\Modules\Knowledge\Console\SeedDocumentsCommand;
 use App\Modules\Knowledge\Retrieval\Retriever;
 use App\Shared\Embedding\QueryVector;
@@ -37,6 +38,6 @@ class KnowledgeServiceProvider extends ServiceProvider
             ),
         );
 
-        $this->commands([SeedDocumentsCommand::class, IndexDocumentsCommand::class]);
+        $this->commands([SeedDocumentsCommand::class, IndexDocumentsCommand::class, RetrievalEvalCommand::class]);
     }
 }
