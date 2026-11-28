@@ -30,6 +30,9 @@ TODO
 | `app` | `docker/php/Dockerfile` | Laravel under php-fpm (`APP_RUNTIME=fpm`, default) or under Laravel Octane on FrankenPHP (`APP_RUNTIME=frankenphp`). The `dev` target mounts code from the host; the `prod` target bakes it into the image. |
 | `postgres` | `pgvector/pgvector` | Primary database and default vector store (ADR 0004). |
 | `swagger-ui` | `swaggerapi/swagger-ui` | Local only: renders the API contract from `openapi/openapi.yaml`. |
+| `redis` | `redis` | Local, profile `redis`: queue, cache and sessions when selected (ADR 0034). |
+| `horizon` | `docker/php/Dockerfile` | Local, profile `redis`: Laravel Horizon, the worker for `QUEUE_CONNECTION=redis`; same build and environment as `app`. |
+| `rabbitmq` | `rabbitmq` | Local, profile `rabbitmq`: broker for `EVENT_BUS_DRIVER=rabbitmq`; management UI on 127.0.0.1:15673. |
 
 ## Images
 
@@ -56,7 +59,8 @@ The ZTS base comes from the official FrankenPHP image (ADR 0029).
 
 ```
 compose.yaml          app, nginx, postgres (healthcheck, pgdata volume, init.sql: vector extension, test database)
-  + compose.local.yaml        dev target, code mount, ports on 127.0.0.1, Xdebug switch, swagger-ui
+  + compose.local.yaml        dev target, code mount, ports on 127.0.0.1, Xdebug switch, swagger-ui,
+                              optional services behind profiles (redis, horizon, rabbitmq)
   + compose.test.yaml         dev target, code mount, no ports; CI uses it too
   + compose.staging.yaml      prod target
   + compose.production.yaml   prod target
@@ -73,6 +77,26 @@ Xdebug: off by default, `make up XDEBUG_MODE=debug` turns it on.
 Runtime: `fpm` by default, from `APP_RUNTIME` in the committed env file of the environment. A variable on the make command line overrides it without editing the file: `make build up APP_RUNTIME=frankenphp`. Pass it to every `make` call that builds or recreates containers (`build`, `up`); `make test` and `make lint` do not depend on it.
 
 Tests: `make test` runs Pest in the `app` container of the running stack. Locally that is the `local` stack with the settings in `phpunit.xml` switching the application to `testing` and to the `car_agent_test` database in the same Postgres container (ADR 0006); CI runs the `test` environment, where that database is the only one.
+
+## Swap points
+
+ADR 0022 lists them; one environment variable selects each implementation, code does not change. The defaults need no optional service and no secret. Where Laravel has a driver system it is used as is; elsewhere `App\Shared\SharedServiceProvider` binds the implementation chosen by config (ADR 0032, 0033). Options without an implementation are stubs that throw `App\Shared\DriverNotImplemented`.
+
+| Concern | Variable | Default | Other options | Code |
+|---|---|---|---|---|
+| Queue | `QUEUE_CONNECTION` | `database` | `redis` (Horizon, profile `redis`) | Laravel |
+| Cache, sessions | `CACHE_STORE`, `SESSION_DRIVER` | `database` | `redis` (profile `redis`) | Laravel |
+| Full-text search | `SCOUT_DRIVER` | `database` | `elasticsearch` (stub engine) | Laravel Scout, `App\Shared\Search` |
+| Vector store | `VECTOR_STORE` | `pgvector` | `elasticsearch`, `qdrant` (stubs) | `App\Shared\VectorStore\VectorStore`, `config/vector.php` |
+| Embeddings | `EMBEDDING_PROVIDER`, `EMBEDDING_DIMENSIONS` | `fake`, 256 | `openai` (stub) | `App\Shared\Embedding\Embedder`, `config/embedding.php` |
+| LLM | `LLM_PROVIDER` | `fake` | `anthropic`, `openai` (stubs) | `App\Shared\Llm\LlmClient`, `config/llm.php` |
+| Domain events | `EVENT_BUS_DRIVER` | `log` | `rabbitmq` (profile `rabbitmq`) | `App\Shared\Events\EventBus`, `config/eventbus.php` |
+
+Optional services run as compose profiles defined in `compose.local.yaml` (ADR 0034) and enabled through `COMPOSE_PROFILES`: `redis` (Redis and Horizon) and `rabbitmq`. Plain `make up` starts none of them. Staging and production define none.
+
+Keys the stack would otherwise miss (the RabbitMQ user and password, provider API keys) come from the committed `envs/mock.env` for `local` and `test`; real values in the local secrets file override them (ADR 0031).
+
+The fake LLM client holds a scripted queue and the requests it received, so it is bound per request, not as a singleton: nothing leaks between requests of an Octane worker.
 
 ## Configuration
 
