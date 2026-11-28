@@ -3,6 +3,11 @@ SECRETS_DIR ?= envs/secrets
 SECRETS_FILE := $(SECRETS_DIR)/$(ENV).env
 export SECRETS_DIR
 
+# The dev containers run as the host user, so files they write into the mounted checkout belong to that user (ADR 0035).
+HOST_UID := $(shell id -u)
+HOST_GID := $(shell id -g)
+export HOST_UID HOST_GID
+
 COMPOSE := docker compose -f compose.yaml -f compose.$(ENV).yaml \
 	--env-file envs/$(ENV).env \
 	$(if $(filter local test,$(ENV)),--env-file envs/mock.env) \

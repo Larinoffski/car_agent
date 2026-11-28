@@ -1,6 +1,8 @@
 # Overlay for ENV=test. Test run; CI uses it too.
 services:
   app:
+    # The host user's uid and gid, exported by the Makefile (ADR 0035).
+    user: ${HOST_UID:?}:${HOST_GID:?}
     env_file:
       - envs/test.env
       - envs/mock.env

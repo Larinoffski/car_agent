@@ -1,6 +1,8 @@
 # Overlay for ENV=local. Local development.
 services:
   app:
+    # The host user's uid and gid, exported by the Makefile (ADR 0035).
+    user: &app-user ${HOST_UID:?}:${HOST_GID:?}
     env_file: &app-env-file
       - envs/local.env
       - envs/mock.env
@@ -54,6 +56,7 @@ services:
     extends:
       file: compose.yaml
       service: app
+    user: *app-user
     env_file: *app-env-file
     environment: *app-environment
     volumes: *app-volumes

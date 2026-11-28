@@ -28,6 +28,9 @@ RUN mv "$PHP_INI_DIR/php.ini-development" "$PHP_INI_DIR/php.ini" \
 COPY --from=composer:2 /usr/bin/composer /usr/bin/composer
 COPY docker/php/php-dev.ini $PHP_INI_DIR/conf.d/60-dev.ini
 
+# Dev containers run as the host user's uid, which has no home directory in the image (ADR 0035).
+ENV COMPOSER_HOME=/tmp/composer
+
 # php-fpm, production: code and dependencies in the image, no Composer.
 FROM base-nts AS fpm-prod
 
@@ -62,6 +65,10 @@ RUN mv "$PHP_INI_DIR/php.ini-development" "$PHP_INI_DIR/php.ini" \
 
 COPY --from=composer:2 /usr/bin/composer /usr/bin/composer
 COPY docker/php/php-dev.ini $PHP_INI_DIR/conf.d/60-dev.ini
+
+# Dev containers run as the host user's uid (ADR 0035): no home directory, and Caddy must write its state anywhere it can.
+ENV COMPOSER_HOME=/tmp/composer
+RUN chmod -R a+rwX /data /config
 
 ENTRYPOINT []
 CMD ["php", "artisan", "octane:start", "--server=frankenphp", "--host=0.0.0.0", "--port=8000", "--max-requests=1"]
