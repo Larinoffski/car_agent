@@ -1,5 +1,6 @@
 <?php
 
+use App\Modules\Agent\Llm\RuleBasedLlmClient;
 use App\Shared\Embedding\Embedder;
 use App\Shared\Embedding\FakeEmbedder;
 use App\Shared\Embedding\OpenAiEmbedder;
@@ -43,6 +44,7 @@ it('binds the configured implementation', function (string $contract, string $ke
     'embedder: fake' => [Embedder::class, 'embedding.provider', 'fake', FakeEmbedder::class],
     'embedder: openai' => [Embedder::class, 'embedding.provider', 'openai', OpenAiEmbedder::class],
     'llm: fake' => [LlmClient::class, 'llm.provider', 'fake', FakeLlmClient::class],
+    'llm: rule_based' => [LlmClient::class, 'llm.provider', 'rule_based', RuleBasedLlmClient::class],
     'llm: anthropic' => [LlmClient::class, 'llm.provider', 'anthropic', AnthropicLlmClient::class],
     'llm: openai' => [LlmClient::class, 'llm.provider', 'openai', OpenAiLlmClient::class],
     'event bus: log' => [EventBus::class, 'eventbus.driver', 'log', LogEventBus::class],
