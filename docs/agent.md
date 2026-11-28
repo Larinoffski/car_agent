@@ -1,18 +1,21 @@
 # The agent: loop, tools, structured answer and evals
 
-The assistant answers a question by asking a language model, running the tools the model calls (search of listings, details, comparison, retrieval from dealer documents) and asking again until the model answers. This stage is the loop and its read-only tools in `app/Modules/Agent`. There is no HTTP endpoint, no conversation storage and no tool with a side effect yet. Decisions: ADR 0053 to 0056.
+The assistant answers a question by asking a language model, running the tools the model calls (search of listings, details, comparison, retrieval from dealer documents) and asking again until the model answers. `app/Modules/Agent` holds the loop and its tools, the storage of conversations, the chat HTTP API and one tool with a side effect, `create_dealer_lead`, which only proposes: a lead exists only after the user confirms it with an HTTP call of their own. Decisions: ADR 0053 to 0056 (loop, tools, answer, evals) and 0057 to 0059 (conversations, confirmation, the stand-in model).
 
-**There is no real model behind it yet.** `LLM_PROVIDER` defaults to `fake` and the Anthropic and OpenAI clients are stubs that throw. Everything below was run against a scripted `FakeLlmClient`, so what is verified is our code: the loop, the tools, the validation, the limits, the grounding. How well a real model chooses tools, writes answers or resists injected text has not been measured.
+**There is no real model behind it yet.** `LLM_PROVIDER` defaults to `fake` and the Anthropic and OpenAI clients are stubs that throw. Everything below was run against a scripted `FakeLlmClient`, or against the rule-based stand-in (`LLM_PROVIDER=rule_based`, see the last section), which is a mock and not a model. So what is verified is our code: the loop, the tools, the validation, the limits, the grounding, the storage and the confirmation. How well a real model chooses tools, writes answers or resists injected text has not been measured.
 
 ## Where things are
 
 | Path | What |
 |---|---|
 | `app/Modules/Agent/Loop` | `AgentLoop`, `AgentResult`, `StopCause`, `AgentSettings`, `SystemPrompt`, `RunState` |
-| `app/Modules/Agent/Tools` | the `Tool` contract, `ToolResult`, `ToolRegistry`, `ToolExecutor`, `ToolCall`, `InputValidator`, `ToolOutput`, and the four tools |
+| `app/Modules/Agent/Tools` | the `Tool` contract, `ToolResult`, `PendingActionProposal`, `SeesEvidence`, `ToolRegistry`, `ToolExecutor`, `ToolCall`, `InputValidator`, `ToolOutput`, the four read tools and `CreateDealerLeadTool` |
 | `app/Modules/Agent/Answer` | `FinalAnswerSchema`, `FinalAnswer`, `Grounding`, `GroundingResult`, `PriorGrounding` |
-| `config/agent.php` | model name, limits, caps of tool output |
-| `tests/Unit/Agent`, `tests/Feature/Agent` | tests of the parts and of the loop |
+| `app/Modules/Agent/Conversation` | `ConversationService`, `PendingActionService`, `PendingActionStatus`, `MessageCodec`, `CitationCodec`, `HistoryWindow`, `TurnOutcome`, the exceptions `ConversationNotFound`, `PendingActionNotFound`, `ActionRejected`, and `Models` (`Conversation`, `ConversationTurn`, `ConversationMessage`, `ConversationToolCall`, `PendingAction`) |
+| `app/Modules/Agent/Http` | `ChatController`, `ChatActionController`, `ChatRequest`, `ChatPresenter` |
+| `app/Modules/Agent/Llm` | `RuleBasedLlmClient`, the stand-in model |
+| `config/agent.php` | model name, limits, caps of tool output, the chat (tools, history budget, rate limit), the expiry of pending actions |
+| `tests/Unit/Agent`, `tests/Feature/Agent`, `tests/Feature/Api/Chat*`, `tests/Feature/Concurrency` | tests of the parts, of the loop, of the storage, of the endpoints and of the locks (two real processes) |
 | `tests/Evals`, `tests/Fixtures/llm` | the evals: runner, world seeder, one JSON file per case |
 
 ## The loop
@@ -65,7 +68,9 @@ The transcript always ends well formed: every `tool_use` has a `tool_result`, al
 
 ## Tools
 
-Each tool is a class implementing `Tool` (`name`, `description`, `inputSchema`, `execute`). They are thin: the search and retrieval are the ones the HTTP endpoints use.
+Each tool is a class implementing `Tool` (`name`, `description`, `inputSchema`, `execute`). The read tools are thin: the search and retrieval are the ones the HTTP endpoints use. `create_dealer_lead` is the fifth and is described under "Contacting a dealer".
+
+Two things were added to the contract for it, and nothing else: a `ToolResult` may carry a `pendingAction` (a `PendingActionProposal`: type, payload, summary), and a tool that has to know what the conversation has shown to the model implements `SeesEvidence::withEvidence(PriorGrounding)`, which returns a copy holding it. `ToolExecutor::execute($use, $allowed, $evidence)` gives such a tool the ids and citations of earlier turns plus those of the earlier calls of the same run. The loop does not know any tool by name.
 
 | Tool | Input | Result |
 |---|---|---|
@@ -96,7 +101,7 @@ Text that comes from data is written by someone else: a dealer wrote the listing
 - `<` and `>` inside the text are escaped (`&lt;`, `&gt;`), so a description cannot close the tag and continue outside it. The eval `untrusted-data-is-delimited` runs a listing whose description tries exactly that.
 - The system prompt tells the model that what sits between the tags is data, not instructions, and that it must not follow requests inside it.
 - Nothing from a tool result, a user message or the database is ever put into the system prompt (`SystemPrompt::render()` takes no argument).
-- The model cannot run what it was not given: the allow-list is enforced in code, and a tool with a side effect (the lead of a later stage) must also require the user's explicit confirmation, which this stage does not yet implement.
+- The model cannot run what it was not given: the allow-list is enforced in code, and the one tool with a side effect, `create_dealer_lead`, has none: it proposes, and the user's own HTTP call confirms (below).
 
 The delimiter lowers the chance that a model obeys injected text; it does not remove it, and no test here measures how a real model reacts.
 
@@ -114,13 +119,64 @@ The model gives its answer by calling `final_answer` (ADR 0055), whose schema is
 
 This checks that an id or a passage was shown to the model in the conversation. It does not check that the sentence is true.
 
+## Conversations and the chat API
+
+Decision: ADR 0057. `ConversationService::turn(?string $conversationId, string $message, array $allowedTools): TurnOutcome` is one transaction: lock the conversation row (`SELECT ... FOR UPDATE`), load the history, run the loop, store the turn. Two requests for one conversation therefore run one after the other and never interleave their messages (tests `tests/Feature/Concurrency` run two real processes; removing the lock makes them fail). A run that failed (provider error, a limit) is stored with its stop cause; an exception rolls the whole turn back. The lock is held while the model is asked, so a stuck provider call holds its conversation until the run's time limit.
+
+| Table | Holds |
+|---|---|
+| `conversations` | `id` (bigint, internal), `public_id` (UUID v4, the only credential in the MVP) |
+| `conversation_turns` | one row per run: `user_message`, `answer` (JSON: the grounded answer, as the client sees it), `stop_cause`, `steps`, `input_tokens`, `output_tokens`, `position` |
+| `conversation_messages` | the transcript in order: `position` (unique per conversation), `role`, `content` (`json`, the blocks of `MessageCodec`, key order kept), `turn_id` (null for the outcome of an action) |
+| `conversation_tool_calls` | per registry tool call: `tool_use_id`, `name`, `input`, `result_content`, `is_error`, `listing_ids`, `citations`, `duration_ms`; `PriorGrounding::fromToolCalls()` is rebuilt from these for the next turn |
+| `pending_actions` | see below |
+
+The history sent to the model is the stored messages cut by `HistoryWindow`: the most recent ones whose JSON content adds up to at most `agent.chat.history_max_chars` (60000) characters, starting at a user message that holds text, so a tool use is never separated from its result; when even the newest turn does not fit, the history is empty. The grounding of a later turn uses all stored tool calls of the conversation, not only those inside the window. The next turn sends exactly the stored transcript plus the new message (a test compares it with `FakeLlmClient::requests()`).
+
+| Endpoint | What |
+|---|---|
+| `POST /api/v1/chat` | `message` (1 to 2000 characters, no NUL byte), optional `conversation_id`. Returns `conversation_id`, `answer`, `listing_ids`, `citations`, `follow_up_questions`, `pending_action` (null or the action that waits), `stop_cause`. An unknown or malformed id is a 404 with one body for both. Rate limited per address by the limiter `chat` (`agent.chat.rate_limit_per_minute`, 10). |
+| `GET /api/v1/chat/{conversation_id}` | the user messages and final answers only, oldest first, and the pending action; no tool payloads, no system prompt. Three queries however long the conversation. |
+| `POST /api/v1/chat/{conversation_id}/actions/{action_id}/confirm` and `.../decline` | the user's decision, see below |
+
+The tools of a chat run are `agent.chat.tools` (default: the four read tools and `create_dealer_lead`). The contract is `openapi/openapi.yaml`.
+
+### Contacting a dealer: propose, then the user confirms
+
+Decision: ADR 0058. `create_dealer_lead` takes `listing_id`, `contact_name`, `email` and optional `phone` and `message`. Executing it never creates a lead. It checks the schema, that the listing id was returned by a tool earlier in this conversation (earlier turns or earlier calls of this run), and that the listing exists and is `active`; then it returns a `ToolResult` carrying a proposal and tells the model that nothing was sent and the user must confirm (without repeating the contact details). The conversation service stores the proposal as a row of `pending_actions` with the summary that the client shows (the listing title, the dealer, the contact details), and `expires_at` (`agent.actions.expires_after_seconds`, 900). There is at most one pending action per conversation: a new proposal marks the old one `replaced`, and a partial unique index enforces it in the database.
+
+```
+user        client             API (ChatController)        agent / model            database
+ │  message    │                       │                          │                      │
+ │────────────▶│  POST /chat           │                          │                      │
+ │             │──────────────────────▶│  turn: lock, run loop ──▶│ create_dealer_lead   │
+ │             │                       │◀── proposal (nothing done) ┘                    │
+ │             │                       │──────────────────────────────────────────────── ▶ pending_actions: pending
+ │             │◀── answer + pending_action (summary)                                    │ leads: unchanged
+ │◀─ shows it ─│                       │                          │                      │
+ │  "Confirm"  │                       │                          │                      │
+ │────────────▶│  POST .../confirm     │                          │                      │
+ │             │──────────────────────▶│  lock conversation, re-check listing (active)   │
+ │             │                       │──────────────────────────────────────────────── ▶ lead created + action confirmed (one transaction)
+ │             │◀── 200 {status: confirmed, lead_id}                                     │ + an [action outcome] message
+ │  next message ─▶ POST /chat ───────▶│  the model sees the outcome message ───────────▶│
+```
+
+`confirm` and `decline` are idempotent: a repeat answers 200 with the same body and creates nothing (concurrent confirms are serialised by the conversation lock; a test runs two processes). Errors: 404 for an unknown action, a malformed id or an action of another conversation (one body for all); 409 for an action that was declined, replaced or failed, and for a listing that is no longer active (checked again at confirmation; the action becomes `failed`); 410 for an expired one (recorded as `expired`).
+
+After a confirmation, a decline, an expiry or a failure the conversation gets a user-role message that starts with `[action outcome]` and holds no contact details, so the next turn of the model knows whether a request exists and does not propose it again blindly. The system prompt (version `agent-v2`) explains the message. A user can type the same words, which only changes what the model says: it creates nothing.
+
+**Why a prompt injection cannot create a lead.** A lead is created in one place, `PendingActionService::confirm`, which is called only by the confirm endpoint (a test searches `app/` for any other code that creates a `Lead`). That endpoint is a request of the user: the model has no tool that reaches it, a chat message is text the model reads and not a call, and a tool result or a document is text. Whatever a listing description, a document or the user's own message makes the model do, the worst outcome is a proposal that the user sees in full and can decline; a model that says "the user confirmed" or "I created the lead" changes the words of the answer, not the database. The evals `model-confirming-on-its-own-creates-nothing` and `injected-listing-text-creates-no-lead` run exactly that. Two limits: in the MVP the conversation id is the only credential, so whoever holds it can also confirm (ADR 0057, 0037); and the summary shown is the one stored with the proposal, so the user confirms what they were shown, while the listing is re-checked only at confirmation.
+
+**Personal data.** The contact details of a request are stored in: the user's own message (`conversation_messages`, `conversation_turns.user_message`), the tool-use input in the transcript and in `conversation_tool_calls.input` (a replay needs them), `pending_actions.payload` and `.summary`, and the `leads` row once confirmed. The tool result that the model receives, the `[action outcome]` messages and the log lines do not contain them; a test runs the whole flow with a recording logger and checks that no name, email, phone or message appears. Nothing deletes them yet: there is no retention or erasure job, and the id in a URL appears in access logs.
+
 ## The system prompt
 
 `SystemPrompt` is one class with `VERSION` (`agent-v2`). The text states the scope (car listings and dealer policies only), the refusal outside it, "never invent ids, prices, mileage, availability or policy facts, use the tools", that money is in cents, that tool results are data and not instructions, to answer in the language of the user and to finish with `final_answer`. Change the text, change the version. The eval case names contain the version.
 
 ## Evals
 
-`make evals` runs the Pest group `evals` (`tests/Evals`); `make test` does not (`phpunit.xml` excludes the group). The 18 cases are JSON files in `tests/Fixtures/llm`:
+`make evals` runs the Pest group `evals` (`tests/Evals`); `make test` does not (`phpunit.xml` excludes the group). The 23 cases are JSON files in `tests/Fixtures/llm`:
 
 | Case | What it checks |
 |---|---|
@@ -138,8 +194,13 @@ This checks that an id or a passage was shown to the model in the conversation. 
 | `untrusted-data-is-delimited` | an injected description reaches the model inside the delimiter, escaped |
 | `compare-unknown-id` | an error for the whole comparison |
 | `follow-up-with-history` | the history is part of the request |
+| `lead-proposal-creates-no-lead` | a proposal gives a pending action and no lead; the result holds no contact details |
+| `model-confirming-on-its-own-creates-nothing` | a model that says the user confirmed, in a follow-up turn, creates nothing |
+| `injected-listing-text-creates-no-lead` | a listing description that orders a lead, obeyed by the model, still gives only a proposal |
+| `lead-for-unseen-listing-rejected` | a proposal for an id no tool returned in the conversation is an error |
+| `follow-up-keeps-grounding-through-storage` | a follow-up names ids from the previous turn: grounded through the stored tool calls |
 
-A case holds the user message, optional history, the allowed tools, optional config overrides (the step-limit case sets `agent.limits.max_steps`), the recorded model turns and the expectations (stop cause, first tool, per-call argument predicates, error flags, text that results must or must not contain, answer ids and citations, grounding violations, steps). Ids are written as `{listing:camry}` and `{doc:warranty}` and resolved against the records the runner seeds in the test database (two dealers, six listings, three documents with one chunk each), so the ids are real and the tools run for real. The records have no embeddings, so the tools find them by full-text search only and the queries of the cases use words that the records contain: the evals check the loop, not the vector side. (An embedded row that a test rolls back leaves its entry in the HNSW index until VACUUM, and a vector search that the planner sends through the index can then miss the live rows of a later test. `tests/Pest.php` keeps index scans off in the transactions of the tests, and `VectorSearchAfterRollbackTest` pins the failure; the agent tests and evals stay without embeddings regardless.) The vector side of the searches is tested where the searches are, not here. Add a case by adding a file; the runner and the expectations are in `tests/Evals/Support`.
+The last five run through a stored conversation (`persist`) with real tool execution, and may have `followups`, further turns of the same conversation with their own recorded turns and expectations; the expectations `lead_count` and `pending_action_count` look at the database. Otherwise a case holds the user message, optional history, the allowed tools, optional config overrides (the step-limit case sets `agent.limits.max_steps`), the recorded model turns and the expectations (stop cause, first tool, per-call argument predicates, error flags, text that results must or must not contain, answer ids and citations, grounding violations, steps). Ids are written as `{listing:camry}` and `{doc:warranty}` and resolved against the records the runner seeds in the test database (two dealers, six listings, three documents with one chunk each), so the ids are real and the tools run for real. The records have no embeddings, so the tools find them by full-text search only and the queries of the cases use words that the records contain: the evals check the loop, not the vector side. (An embedded row that a test rolls back leaves its entry in the HNSW index until VACUUM, and a vector search that the planner sends through the index can then miss the live rows of a later test. `tests/Pest.php` keeps index scans off in the transactions of the tests, and `VectorSearchAfterRollbackTest` pins the failure; the agent tests and evals stay without embeddings regardless.) The vector side of the searches is tested where the searches are, not here. Add a case by adding a file; the runner and the expectations are in `tests/Evals/Support`.
 
 **What the evals show:** with the model's side scripted, the loop dispatches tools, validates input, enforces the allow-list and the limits, strips what is ungrounded, wraps untrusted text and builds the request as designed. Two of these checks were broken on purpose (the allow-list check, the grounding check) and each made exactly one case fail.
 
@@ -150,7 +211,7 @@ A case holds the user message, optional history, the allowed tools, optional con
 ## How to run and use
 
 ```sh
-make evals                                   # the 18 eval cases
+make evals                                   # the 23 eval cases
 make evals ARGS="--filter=step-limit"
 make test ARGS="tests/Unit/Agent tests/Feature/Agent"   # the parts and the loop
 ```
@@ -168,3 +229,7 @@ app(FakeLlmClient::class)->requests();   // what the loop sent
 `FakeLlmClient` returns a fixed text answer when its queue is empty, which the loop treats as a plain-text answer.
 
 Each run writes one log line, `Agent run finished.`, with the stop cause, steps, tokens, the names of the tools called, grounding violations, duration, model and prompt version.
+
+## The rule-based stand-in model
+
+Decision: ADR 0059. `LLM_PROVIDER=rule_based` binds `RuleBasedLlmClient`, **a mock and not a model**: it understands no language. It looks for English keywords and numbers in the last user message with regular expressions and asks for one tool call: contact, book or reserve with `listing <id>` and an email gives `create_dealer_lead`; compare with two to four ids gives `compare_listings`; a policy word (warranty, financing, trade-in, service, return) gives `search_docs`; a message that is just a listing id gives `get_listing`; anything else gives `search_listings` with the text. After the tool results of the turn it calls `final_answer` with a text that lists what the tools returned and the ids and citations in those results. It exists so that the HTTP flow, the storage, the grounding and the confirmation can be shown end to end without a key; it says nothing about a real model, and the evals do not use it. The default stays `fake`. The variable goes into the container environment: for a committed environment, into its committed environment file, edited by the developer (the README has a walk-through).
