@@ -47,7 +47,7 @@ it('returns compact summaries of the hits with the dealer, wrapped titles and th
     $dealer = Dealer::factory()->create(['name' => 'Northside Motors', 'city' => 'Calgary']);
     $listing = agentListing(camry(['dealer_id' => $dealer->id]));
 
-    $result = app(SearchListingsTool::class)->execute(['query' => 'toyota camry sedan']);
+    $result = app(SearchListingsTool::class)->execute(['query' => 'toyota camry']);
     $data = decodeToolContent($result->content);
 
     expect($result->isError)->toBeFalse()
@@ -75,14 +75,16 @@ it('returns compact summaries of the hits with the dealer, wrapped titles and th
 });
 
 it('applies the filters', function () {
-    $toyota = agentListing(camry());
-    agentListing(camry(['make' => 'Honda', 'model' => 'Accord', 'title' => '2019 Honda Accord']));
-    $diesel = agentListing(camry(['title' => 'Diesel sedan', 'fuel_type' => FuelType::Diesel]));
+    $toyota = agentListing(camry(['title' => '2019 Toyota Camry sedan']));
+    $honda = agentListing(camry(['make' => 'Honda', 'model' => 'Accord', 'title' => '2019 Honda Accord sedan']));
+    $diesel = agentListing(camry(['title' => '2019 Toyota Camry diesel sedan', 'fuel_type' => FuelType::Diesel]));
 
-    $byMake = decodeToolContent(app(SearchListingsTool::class)->execute(['query' => 'sedan', 'make' => 'Honda'])->content);
+    $all = app(SearchListingsTool::class)->execute(['query' => 'sedan']);
+    $byMake = app(SearchListingsTool::class)->execute(['query' => 'sedan', 'make' => 'Honda']);
     $byFuel = app(SearchListingsTool::class)->execute(['query' => 'sedan', 'fuel_type' => 'diesel']);
 
-    expect(array_column((array) $byMake['results'], 'id'))->not->toContain($toyota->id)
+    expect($all->listingIds)->toContain($toyota->id, $honda->id, $diesel->id)
+        ->and($byMake->listingIds)->toBe([$honda->id])
         ->and($byFuel->listingIds)->toBe([$diesel->id]);
 });
 

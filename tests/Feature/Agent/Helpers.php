@@ -1,29 +1,32 @@
 <?php
 
 use App\Modules\Knowledge\Enums\DocumentTopic;
-use App\Modules\Knowledge\Indexing\DocumentIndexer;
 use App\Modules\Knowledge\Models\DealerDocument;
-use App\Modules\Listings\Jobs\EmbedListings;
+use App\Modules\Knowledge\Models\DocumentChunk;
 use App\Modules\Listings\Models\Dealer;
 use App\Modules\Listings\Models\Listing;
 use Illuminate\Support\Facades\DB;
 
 // Helpers of the tests in this directory. Each test file requires it, so a file can be run alone.
 
+// These tests write no embeddings. An HNSW index keeps the entries of rows that a test rolled back until autovacuum
+// runs, and enough of them push the live rows of a later test out of the candidates of a vector search (the flaky
+// ListingHybridSearchTest, docs/agent.md). The tools are found by full-text search here; the vector side of the
+// searches is tested where the searches are.
+
 /**
- * A listing that the searches can find: created, then embedded.
+ * A listing that the full-text side of the search can find.
  *
  * @param  array<string, mixed>  $attributes
  */
 function agentListing(array $attributes = []): Listing
 {
-    $listing = Listing::factory()->create($attributes);
-    app()->call([new EmbedListings([$listing->id]), 'handle']);
-
-    return $listing;
+    return Listing::factory()->create($attributes);
 }
 
-/** A dealer document that the retrieval can find: created and indexed. */
+/**
+ * A dealer document with its one chunk (the whole body, as the chunker cuts a short body), no embedding.
+ */
 function agentDocument(string $body, ?int $dealerId = null, DocumentTopic $topic = DocumentTopic::Warranty, string $title = 'Dealer policy'): DealerDocument
 {
     $document = DealerDocument::factory()->create([
@@ -32,7 +35,8 @@ function agentDocument(string $body, ?int $dealerId = null, DocumentTopic $topic
         'title' => $title,
         'body' => $body,
     ]);
-    app(DocumentIndexer::class)->index($document->id);
+    DealerDocument::query()->whereKey($document->id)->update(['content_hash' => hash('sha256', $body)]);
+    DocumentChunk::query()->create(['document_id' => $document->id, 'position' => 0, 'content' => $body, 'start_offset' => 0, 'end_offset' => mb_strlen($body)]);
 
     return $document;
 }

@@ -24,7 +24,7 @@
           "id": "tu_1",
           "name": "search_listings",
           "input": {
-            "query": "Toyota Camry sedan automatic",
+            "query": "Toyota Camry",
             "make": "Toyota",
             "transmission": "automatic",
             "limit": 5
