@@ -242,6 +242,21 @@ it('answers 409 with Retry-After, as JSON, for a message, a confirmation and a d
     expect(Lead::query()->count())->toBe(0)->and(PendingAction::query()->firstOrFail()->status->value)->toBe('pending');
 });
 
+it('answers the same 404 body for an unknown and a malformed conversation id, on every endpoint', function () {
+    [, $actionId] = proposedOverHttp();
+    $unknown = '3f2b8c4e-7a61-4d0b-9c55-0a1e2d3c4b5a';
+    $bodies = [];
+
+    foreach ([$unknown, 'not-a-uuid', '1'] as $id) {
+        $bodies[] = $this->getJson("/api/v1/chat/{$id}")->assertNotFound()->assertValidResponse(404)->json();
+        $bodies[] = $this->postJson("/api/v1/chat/{$id}/actions/{$actionId}/confirm")->assertNotFound()->assertValidResponse(404)->json();
+        $bodies[] = $this->postJson("/api/v1/chat/{$id}/actions/{$actionId}/decline")->assertNotFound()->assertValidResponse(404)->json();
+        $bodies[] = chat(['message' => 'hello', 'conversation_id' => $id])->assertNotFound()->json();
+    }
+
+    expect(array_unique(array_map('json_encode', $bodies)))->toHaveCount(1)->and($bodies[0])->toBe(['message' => 'Conversation not found.']);
+});
+
 it('answers 410 for an action that expired', function () {
     config(['agent.actions.expires_after_seconds' => 60]);
     [$id, $actionId] = proposedOverHttp();
