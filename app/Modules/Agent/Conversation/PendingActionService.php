@@ -1,0 +1,153 @@
+<?php
+
+namespace App\Modules\Agent\Conversation;
+
+use App\Modules\Agent\Conversation\Models\Conversation;
+use App\Modules\Agent\Conversation\Models\ConversationMessage;
+use App\Modules\Agent\Conversation\Models\PendingAction;
+use App\Modules\Agent\Tools\PendingActionProposal;
+use App\Modules\Leads\Enums\LeadStatus;
+use App\Modules\Leads\Models\Lead;
+use App\Modules\Listings\Enums\ListingStatus;
+use App\Modules\Listings\Models\Listing;
+use App\Shared\Llm\Message;
+use App\Shared\Llm\Role;
+use App\Shared\Llm\TextBlock;
+use Carbon\CarbonImmutable;
+use Illuminate\Support\Facades\DB;
+use Illuminate\Support\Str;
+
+/**
+ * The life of a pending action (ADR 0058). `propose` stores what the model asked for and does nothing else. `confirm`
+ * and `decline` are called by a person's HTTP request, never by the model, and `confirm` is the only place in the
+ * application that creates a Lead.
+ *
+ * Both lock the conversation row, like a turn, so a confirmation never runs beside a turn or another confirmation of
+ * the same conversation: a repeated or concurrent confirm finds the action confirmed and returns it.
+ */
+final class PendingActionService
+{
+    /**
+     * Stores the proposal as the one pending action of the conversation; one that was pending is replaced. Call it
+     * inside the transaction of the turn, which holds the lock.
+     */
+    public function propose(Conversation $conversation, PendingActionProposal $proposal): PendingAction
+    {
+        PendingAction::query()->where('conversation_id', $conversation->id)->where('status', PendingActionStatus::Pending)
+            ->update(['status' => PendingActionStatus::Replaced, 'resolved_at' => now()]);
+
+        return PendingAction::query()->create([
+            'public_id' => Str::uuid()->toString(),
+            'conversation_id' => $conversation->id,
+            'type' => $proposal->type,
+            'payload' => $proposal->payload,
+            'summary' => $proposal->summary,
+            'status' => PendingActionStatus::Pending,
+            'expires_at' => now()->addSeconds(config()->integer('agent.actions.expires_after_seconds')),
+        ]);
+    }
+
+    /** The action that waits for the person now: pending and not expired. */
+    public function current(Conversation $conversation): ?PendingAction
+    {
+        return PendingAction::query()->where('conversation_id', $conversation->id)->where('status', PendingActionStatus::Pending)
+            ->where('expires_at', '>', now())->first();
+    }
+
+    /**
+     * @throws ConversationNotFound
+     * @throws PendingActionNotFound
+     * @throws ActionRejected
+     */
+    public function confirm(string $conversationId, string $actionId): PendingAction
+    {
+        return $this->resolve($conversationId, $actionId, true);
+    }
+
+    /**
+     * @throws ConversationNotFound
+     * @throws PendingActionNotFound
+     * @throws ActionRejected
+     */
+    public function decline(string $conversationId, string $actionId): PendingAction
+    {
+        return $this->resolve($conversationId, $actionId, false);
+    }
+
+    private function resolve(string $conversationId, string $actionId, bool $confirm): PendingAction
+    {
+        /** @var array{0: PendingAction, 1: ActionRejected|null} $done */
+        $done = DB::transaction(function () use ($conversationId, $actionId, $confirm): array {
+            $conversation = Conversation::lockedByPublicId($conversationId);
+            $action = Str::isUuid($actionId)
+                ? PendingAction::query()->where('conversation_id', $conversation->id)->where('public_id', $actionId)->first()
+                : null;
+            if ($action === null) {
+                throw new PendingActionNotFound;
+            }
+
+            $wanted = $confirm ? PendingActionStatus::Confirmed : PendingActionStatus::Declined;
+            if ($action->status === $wanted) {
+                return [$action, null]; // idempotent: the same answer again
+            }
+            if ($action->status !== PendingActionStatus::Pending) {
+                return [$action, ActionRejected::notPending($action->status)];
+            }
+
+            $listingId = $action->payload['listing_id'];
+            if ($action->expired()) {
+                $this->close($conversation, $action, PendingActionStatus::Expired, "The pending action {$action->type} for listing {$listingId} expired before the user confirmed it. No request was created. Propose it again only if the user still wants it.");
+
+                return [$action, ActionRejected::expired()];
+            }
+            if (! $confirm) {
+                $this->close($conversation, $action, PendingActionStatus::Declined, "The user declined the pending action {$action->type} for listing {$listingId}. No request was created. Do not propose it again unless the user asks.");
+
+                return [$action, null];
+            }
+
+            $listing = Listing::query()->withoutEmbedding()->find($listingId);
+            if ($listing === null || $listing->status !== ListingStatus::Active) {
+                $this->close($conversation, $action, PendingActionStatus::Failed, "The user confirmed the pending action {$action->type}, but listing {$listingId} is no longer available. No request was created.");
+
+                return [$action, ActionRejected::listingUnavailable()];
+            }
+
+            $lead = Lead::query()->create([
+                'listing_id' => $listing->id,
+                'contact_name' => $action->payload['contact_name'],
+                'email' => $action->payload['email'],
+                'phone' => $action->payload['phone'],
+                'message' => $action->payload['message'],
+                'status' => LeadStatus::New,
+            ]);
+            $action->lead_id = $lead->id;
+            $this->close($conversation, $action, PendingActionStatus::Confirmed, "The user confirmed the pending action {$action->type} for listing {$listingId}. The request to the dealer was created. Do not propose it again.");
+
+            return [$action, null];
+        });
+
+        [$action, $rejection] = $done;
+        if ($rejection !== null) {
+            throw $rejection;
+        }
+
+        return $action;
+    }
+
+    /** Ends the action and tells the conversation, so the model knows on its next turn. The notice holds no contact details. */
+    private function close(Conversation $conversation, PendingAction $action, PendingActionStatus $status, string $notice): void
+    {
+        $action->status = $status;
+        $action->resolved_at = CarbonImmutable::now();
+        $action->save();
+
+        ConversationMessage::query()->create([
+            'conversation_id' => $conversation->id,
+            'turn_id' => null,
+            'position' => $conversation->nextMessagePosition(),
+            'role' => Role::User->value,
+            'content' => MessageCodec::encode(new Message(Role::User, [new TextBlock('[action outcome] '.$notice)])),
+        ]);
+    }
+}

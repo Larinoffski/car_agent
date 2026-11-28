@@ -37,3 +37,13 @@ it('is the same text every time and takes no per-request input', function () {
     expect((new SystemPrompt)->render())->toBe((new SystemPrompt)->render())
         ->and((new ReflectionMethod(SystemPrompt::class, 'render'))->getNumberOfParameters())->toBe(0);
 });
+
+it('says that the lead tool only proposes and that the user confirms', function () {
+    $prompt = (new SystemPrompt)->render();
+
+    expect($prompt)->toContain('create_dealer_lead')
+        ->and($prompt)->toMatch('/never say.*(sent|created)/is')
+        ->and($prompt)->toMatch('/confirm/i')
+        ->and($prompt)->toContain('[action outcome]')
+        ->and($prompt)->toMatch('/never invent.*contact/is');
+});

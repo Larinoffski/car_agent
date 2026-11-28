@@ -23,7 +23,7 @@ use Illuminate\Support\Str;
  */
 final readonly class ConversationService
 {
-    public function __construct(private AgentLoop $loop) {}
+    public function __construct(private AgentLoop $loop, private PendingActionService $actions) {}
 
     /**
      * @param  string|null  $conversationId  The public id; null starts a new conversation.
@@ -36,7 +36,7 @@ final readonly class ConversationService
         return DB::transaction(function () use ($conversationId, $message, $allowedTools): TurnOutcome {
             $conversation = $conversationId === null
                 ? Conversation::query()->create(['public_id' => Str::uuid()->toString()])
-                : self::lock($conversationId);
+                : Conversation::lockedByPublicId($conversationId);
 
             $stored = $conversation->messages()->get();
             $history = (new HistoryWindow(config()->integer('agent.chat.history_max_chars')))
@@ -48,22 +48,15 @@ final readonly class ConversationService
 
             $this->store($conversation, $message, $result, $stored->last()->position ?? 0, $calls->last()->position ?? 0);
 
-            return new TurnOutcome($conversation->public_id, $result);
+            // A proposal is stored, never carried out; the last one of the run is the one that stays pending.
+            foreach ($result->toolCalls as $call) {
+                if ($call->result->pendingAction !== null && ! $call->result->isError) {
+                    $this->actions->propose($conversation, $call->result->pendingAction);
+                }
+            }
+
+            return new TurnOutcome($conversation->public_id, $result, $this->actions->current($conversation));
         });
-    }
-
-    /**
-     * Finds the conversation and locks its row until the transaction ends.
-     *
-     * @throws ConversationNotFound
-     */
-    public static function lock(string $publicId): Conversation
-    {
-        if (! Str::isUuid($publicId)) {
-            throw new ConversationNotFound;
-        }
-
-        return Conversation::query()->where('public_id', $publicId)->lockForUpdate()->first() ?? throw new ConversationNotFound;
     }
 
     private function store(Conversation $conversation, string $userMessage, AgentResult $result, int $lastMessage, int $lastCall): void

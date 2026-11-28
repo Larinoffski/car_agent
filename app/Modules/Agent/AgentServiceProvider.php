@@ -4,6 +4,7 @@ namespace App\Modules\Agent;
 
 use App\Modules\Agent\Loop\AgentSettings;
 use App\Modules\Agent\Tools\CompareListingsTool;
+use App\Modules\Agent\Tools\CreateDealerLeadTool;
 use App\Modules\Agent\Tools\GetListingTool;
 use App\Modules\Agent\Tools\SearchDocsTool;
 use App\Modules\Agent\Tools\SearchListingsTool;
@@ -26,12 +27,13 @@ class AgentServiceProvider extends ServiceProvider
         // resolution too; it keeps no state between runs, and the LlmClient it gets is the scoped one (ADR 0033).
         $this->app->bind(AgentSettings::class, fn (): AgentSettings => AgentSettings::fromConfig());
 
-        // The read-only tools of the MVP. Not a singleton: each tool holds a ToolOutput with the caps of the moment.
+        // The four read tools and the lead tool, which only proposes (ADR 0058). Not a singleton: each tool holds a ToolOutput with the caps of the moment.
         $this->app->bind(ToolRegistry::class, fn (Application $app): ToolRegistry => new ToolRegistry([
             $app->make(SearchListingsTool::class),
             $app->make(GetListingTool::class),
             $app->make(CompareListingsTool::class),
             $app->make(SearchDocsTool::class),
+            $app->make(CreateDealerLeadTool::class),
         ]));
     }
 }

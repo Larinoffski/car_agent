@@ -1,5 +1,8 @@
 <?php
 
+use App\Modules\Agent\Conversation\ConversationService;
+use App\Modules\Agent\Conversation\TurnOutcome;
+use App\Shared\Llm\FakeLlmClient;
 use App\Shared\Llm\LlmResponse;
 use App\Shared\Llm\StopReason;
 use App\Shared\Llm\TextBlock;
@@ -25,4 +28,31 @@ function scriptedFinal(string $answer, array $extra = [], string $id = 'f1'): Ll
 function scriptedText(string $text): LlmResponse
 {
     return new LlmResponse([new TextBlock($text)], StopReason::EndTurn, new Usage(10, 5), 'fake-model');
+}
+
+const CHAT_ALL_TOOLS = [...CHAT_READ_TOOLS, 'create_dealer_lead'];
+
+/**
+ * @param  array<string, mixed>  $overrides
+ * @return array<string, mixed>
+ */
+function leadInput(int $listingId, array $overrides = []): array
+{
+    return ['listing_id' => $listingId, 'contact_name' => 'Jane Buyer', 'email' => 'jane.buyer@buyer.example', 'phone' => '+1 403 555 0142', 'message' => 'I would like a test drive.', ...$overrides];
+}
+
+/**
+ * One turn in which the model finds the listing (unless the conversation has seen it) and proposes a lead for it.
+ *
+ * @param  array<string, mixed>  $overrides
+ */
+function proposeLead(int $listingId, ?string $conversationId = null, array $overrides = []): TurnOutcome
+{
+    $fake = app(FakeLlmClient::class);
+    if ($conversationId === null) {
+        $fake->push(scriptedTool('t1', 'search_listings', ['query' => 'toyota camry']));
+    }
+    $fake->push(scriptedTool('t2', 'create_dealer_lead', leadInput($listingId, $overrides)), scriptedFinal('Please confirm the request below.', id: 'f1'));
+
+    return app(ConversationService::class)->turn($conversationId, 'Contact the dealer about the Camry.', CHAT_ALL_TOOLS);
 }

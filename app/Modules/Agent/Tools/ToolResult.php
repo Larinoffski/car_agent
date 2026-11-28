@@ -19,15 +19,16 @@ final readonly class ToolResult
         public bool $isError = false,
         public array $listingIds = [],
         public array $citations = [],
+        public ?PendingActionProposal $pendingAction = null,
     ) {}
 
     /**
      * @param  list<int>  $listingIds
      * @param  list<Citation>  $citations
      */
-    public static function ok(string $content, array $listingIds = [], array $citations = []): self
+    public static function ok(string $content, array $listingIds = [], array $citations = [], ?PendingActionProposal $pendingAction = null): self
     {
-        return new self($content, false, $listingIds, $citations);
+        return new self($content, false, $listingIds, $citations, $pendingAction);
     }
 
     public static function error(string $message): self
