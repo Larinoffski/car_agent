@@ -43,11 +43,11 @@ final readonly class GetListingTool implements Tool
 
         $dealer = $listing->dealer ?? throw new \LogicException("Listing {$listing->id} has no dealer.");
 
-        return ToolResult::ok($this->output->encode([
+        return ToolResult::ok($this->output->encodeShrinking(static fn (ToolOutput $output): array => [
             'id' => $listing->id,
-            'title' => $this->output->text($listing->title),
-            'make' => $this->output->text($listing->make),
-            'model' => $this->output->text($listing->model),
+            'title' => $output->text($listing->title),
+            'make' => $output->text($listing->make),
+            'model' => $output->text($listing->model),
             'year' => $listing->year,
             'mileage_km' => $listing->mileage_km,
             'price_cents' => $listing->price_cents,
@@ -55,11 +55,11 @@ final readonly class GetListingTool implements Tool
             'transmission' => $listing->transmission->value,
             'fuel_type' => $listing->fuel_type->value,
             'status' => $listing->status->value,
-            'description' => $this->output->text($listing->description),
+            'description' => $output->text($listing->description),
             'dealer' => [
                 'id' => $dealer->id,
-                'name' => $this->output->text($dealer->name),
-                'city' => $this->output->text($dealer->city),
+                'name' => $output->text($dealer->name),
+                'city' => $output->text($dealer->city),
                 'province' => $dealer->province,
             ],
         ])->json, [$listing->id]);

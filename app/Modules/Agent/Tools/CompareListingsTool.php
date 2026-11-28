@@ -67,8 +67,8 @@ final readonly class CompareListingsTool implements Tool
         /** @var non-empty-list<Listing> $listings */
         $listings = array_map(static fn (int $id): Listing => $found->get($id) ?? throw new \LogicException("Listing {$id} vanished."), $ids);
 
-        return ToolResult::ok($this->output->encode([
-            'listings' => array_map($this->row(...), $listings),
+        return ToolResult::ok($this->output->encodeShrinking(fn (ToolOutput $output): array => [
+            'listings' => array_map(fn (Listing $listing): array => $this->row($listing, $output), $listings),
             'differences' => [
                 'price_cents' => $this->spread($listings, static fn (Listing $l): int => $l->price_cents),
                 'mileage_km' => $this->spread($listings, static fn (Listing $l): int => $l->mileage_km),
@@ -79,22 +79,22 @@ final readonly class CompareListingsTool implements Tool
     }
 
     /** @return array<string, mixed> */
-    private function row(Listing $listing): array
+    private function row(Listing $listing, ToolOutput $output): array
     {
         $dealer = $listing->dealer ?? throw new \LogicException("Listing {$listing->id} has no dealer.");
 
         return [
             'id' => $listing->id,
-            'title' => $this->output->text($listing->title),
-            'make' => $this->output->text($listing->make),
-            'model' => $this->output->text($listing->model),
+            'title' => $output->text($listing->title),
+            'make' => $output->text($listing->make),
+            'model' => $output->text($listing->model),
             'year' => $listing->year,
             'mileage_km' => $listing->mileage_km,
             'price_cents' => $listing->price_cents,
             'body_type' => $listing->body_type->value,
             'transmission' => $listing->transmission->value,
             'fuel_type' => $listing->fuel_type->value,
-            'dealer' => ['name' => $this->output->text($dealer->name), 'city' => $this->output->text($dealer->city)],
+            'dealer' => ['name' => $output->text($dealer->name), 'city' => $output->text($dealer->city)],
         ];
     }
 

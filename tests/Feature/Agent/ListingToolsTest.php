@@ -264,3 +264,54 @@ it('requires two to four distinct ids for compare_listings', function () {
         ->and($validator->errors($schema, ['ids' => [1, 1]]))->not->toBe([])
         ->and($validator->errors($schema, ['ids' => ['a', 'b']]))->not->toBe([]);
 });
+
+// Output that does not fit the cap
+
+/** Four listings whose every text is at its column maximum and made of characters that escaping inflates. */
+function oversizedListingIds(): array
+{
+    return array_map(function (int $i): int {
+        $dealer = Dealer::factory()->create(['name' => str_repeat('<', 255), 'city' => str_repeat('>', 255)]);
+
+        return agentListing(camry([
+            'dealer_id' => $dealer->id,
+            'title' => str_repeat('<', 255),
+            'make' => str_repeat('<', 64),
+            'model' => str_repeat('>', 64),
+            'description' => str_repeat('<', 8000),
+            'year' => 2010 + $i,
+        ]))->id;
+    }, range(1, 4));
+}
+
+it('compares four listings with texts at the column maximum within the byte cap and marks the truncation', function () {
+    $ids = oversizedListingIds();
+
+    $result = app(CompareListingsTool::class)->execute(['ids' => $ids]);
+    $data = decodeToolContent($result->content);
+
+    expect($result->isError)->toBeFalse()
+        ->and(strlen($result->content))->toBeLessThanOrEqual(config()->integer('agent.tools.max_result_bytes'))
+        ->and($data['truncated'])->toBeTrue()
+        ->and($result->listingIds)->toBe($ids);
+});
+
+it('returns get_listing within the byte cap for texts at the column maximum and marks the truncation', function () {
+    $id = oversizedListingIds()[0];
+
+    $result = app(GetListingTool::class)->execute(['id' => $id]);
+    $data = decodeToolContent($result->content);
+
+    expect($result->isError)->toBeFalse()
+        ->and(strlen($result->content))->toBeLessThanOrEqual(config()->integer('agent.tools.max_result_bytes'))
+        ->and($data['truncated'])->toBeTrue()
+        ->and($result->listingIds)->toBe([$id]);
+});
+
+it('does not mark a get_listing result that fits as truncated', function () {
+    $listing = agentListing(camry());
+
+    $data = decodeToolContent(app(GetListingTool::class)->execute(['id' => $listing->id])->content);
+
+    expect($data)->not->toHaveKey('truncated');
+});
