@@ -12,7 +12,7 @@ final readonly class IndexResult
      * @param  int  $chunksEmbedded  Vectors written after an embedder call.
      * @param  int  $chunksReused  Vectors of an old chunk with the same text and model, carried over to the new chunk: no embedder call.
      * @param  int  $chunksUnchanged  Left alone: the stored embedding is current.
-     * @param  int  $chunksEmpty  Stored without an embedding: the text yields an all-zero vector, which the store rejects.
+     * @param  int  $chunksEmpty  Recorded as embedded but stored without a vector: the text yields an all-zero vector, which the store rejects. Counted when recorded, not on later runs.
      */
     public function __construct(
         public int $documentsChunked = 0,

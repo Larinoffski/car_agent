@@ -277,3 +277,61 @@ it('logs the counts of every run at info level', function () {
 
     Log::shouldHaveReceived('info')->withArgs(fn (string $message, array $context = []): bool => $message === 'Dealer documents indexed.' && $context['documents_chunked'] === 1);
 });
+
+it('records a chunk that embeds to nothing, so a second run makes no embedder call and no write', function () {
+    $spy = knowledgeEmbedder();
+    $punctuation = DealerDocument::factory()->create(['body' => '... --- !!! ???']);
+    sentencesDocument(12);
+
+    $first = indexDocuments();
+    $chunk = DocumentChunk::query()->where('document_id', $punctuation->id)->firstOrFail();
+    $spy->calls = [];
+
+    $result = null;
+    $writes = indexWritesDuring(function () use (&$result) {
+        $result = indexDocuments();
+    });
+
+    expect($first->chunksEmpty)->toBe(1)
+        ->and($chunk->embedding_hash)->toBe(EmbeddingHash::of('fake-hash-v1', $chunk->content))
+        ->and(DB::table('document_chunks')->where('id', $chunk->id)->whereNotNull('embedding')->count())->toBe(0)
+        ->and($result->documentsUnchanged)->toBe(2)->and($result->documentsRefreshed)->toBe(0)->and($result->chunksEmbedded)->toBe(0)
+        ->and($spy->calls)->toBe([])
+        ->and($writes)->toBe([]);
+});
+
+it('re-embeds a recorded empty chunk when the model changes, and records it again', function () {
+    knowledgeEmbedder('fake-hash-v1');
+    $punctuation = DealerDocument::factory()->create(['body' => '... --- !!! ???']);
+    indexDocuments();
+
+    $spy = knowledgeEmbedder('fake-hash-v2');
+    $result = indexDocuments();
+    $chunk = DocumentChunk::query()->where('document_id', $punctuation->id)->firstOrFail();
+
+    expect($result->documentsRefreshed)->toBe(1)->and($result->chunksEmpty)->toBe(1)
+        ->and($spy->embeddedTexts())->toBe(1)
+        ->and($chunk->embedding_hash)->toBe(EmbeddingHash::of('fake-hash-v2', $chunk->content))
+        ->and(indexDocuments()->documentsUnchanged)->toBe(1);
+});
+
+it('finds a document unchanged when another run chunked it between this run reading it and locking it', function () {
+    $spy = knowledgeEmbedder();
+    $document = sentencesDocument(12);
+    $spy->duringEmbed = function () use ($spy) {
+        $spy->duringEmbed = null;
+        indexDocuments();
+    };
+
+    $ids = null;
+    $result = null;
+    $writes = indexWritesDuring(function () use (&$result, &$ids, $document) {
+        $result = indexDocuments();
+        $ids = DocumentChunk::query()->where('document_id', $document->id)->orderBy('position')->pluck('id')->all();
+    });
+    $inserts = array_filter($writes, fn (string $sql): bool => str_starts_with(strtolower(ltrim($sql)), 'insert into "document_chunks"'));
+
+    expect($result->documentsUnchanged)->toBe(1)->and($result->documentsChunked)->toBe(0)
+        ->and(count($inserts))->toBe(count($ids))
+        ->and(DocumentChunk::query()->where('document_id', $document->id)->count())->toBe(count($ids));
+});
