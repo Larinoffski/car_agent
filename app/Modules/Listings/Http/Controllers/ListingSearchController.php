@@ -1,0 +1,35 @@
+<?php
+
+namespace App\Modules\Listings\Http\Controllers;
+
+use App\Http\Controllers\Controller;
+use App\Modules\Listings\Enums\BodyType;
+use App\Modules\Listings\Enums\FuelType;
+use App\Modules\Listings\Enums\Transmission;
+use App\Modules\Listings\Http\Requests\ListingSearchRequest;
+use App\Modules\Listings\Http\Resources\ListingSearchHitResource;
+use App\Modules\Listings\Search\ListingVectorSearch;
+use Illuminate\Http\Resources\Json\AnonymousResourceCollection;
+
+class ListingSearchController extends Controller
+{
+    public function __invoke(ListingSearchRequest $request, ListingVectorSearch $search): AnonymousResourceCollection
+    {
+        $filters = array_filter([
+            'make' => $request->filled('make') ? $request->string('make')->toString() : null,
+            'model' => $request->filled('model') ? $request->string('model')->toString() : null,
+            'body_type' => $request->enum('body_type', BodyType::class)?->value,
+            'transmission' => $request->enum('transmission', Transmission::class)?->value,
+            'fuel_type' => $request->enum('fuel_type', FuelType::class)?->value,
+            'dealer_id' => $request->filled('dealer_id') ? $request->integer('dealer_id') : null,
+        ], static fn (string|int|null $value): bool => $value !== null);
+
+        $hits = $search->search(
+            $request->string('q')->toString(),
+            $request->filled('limit') ? $request->integer('limit') : 10,
+            $filters,
+        );
+
+        return ListingSearchHitResource::collection($hits);
+    }
+}
