@@ -15,7 +15,7 @@ The assistant answers a question by asking a language model, running the tools t
 | `app/Modules/Agent/Http` | `ChatController`, `ChatActionController`, `ChatRequest`, `ChatPresenter` |
 | `app/Modules/Agent/Llm` | `RuleBasedLlmClient`, the stand-in model |
 | `config/agent.php` | model name, limits, caps of tool output, the chat (tools, history budget, rate limit), the expiry of pending actions |
-| `tests/Unit/Agent`, `tests/Feature/Agent`, `tests/Feature/Api/Chat*`, `tests/Feature/Concurrency` | tests of the parts, of the loop, of the storage, of the endpoints and of the locks (two real processes) |
+| `tests/Unit/Agent`, `tests/Feature/Agent`, `tests/Feature/Api/Chat*`, `tests/Feature/Concurrency` | tests of the parts, of the loop, of the storage, of the endpoints and of the busy marker and locks (two real processes) |
 | `tests/Evals`, `tests/Fixtures/llm` | the evals: runner, world seeder, one JSON file per case |
 
 ## The loop
@@ -121,11 +121,11 @@ This checks that an id or a passage was shown to the model in the conversation. 
 
 ## Conversations and the chat API
 
-Decision: ADR 0057. `ConversationService::turn(?string $conversationId, string $message, array $allowedTools): TurnOutcome` is one transaction: lock the conversation row (`SELECT ... FOR UPDATE`), load the history, run the loop, store the turn. Two requests for one conversation therefore run one after the other and never interleave their messages (tests `tests/Feature/Concurrency` run two real processes; removing the lock makes them fail). A run that failed (provider error, a limit) is stored with its stop cause; an exception rolls the whole turn back. The lock is held while the model is asked, so a stuck provider call holds its conversation until the run's time limit.
+Decision: ADR 0057. `ConversationService::turn(?string $conversationId, string $message, array $allowedTools): TurnOutcome` is two short transactions around the run. Transaction A locks the conversation row (`SELECT ... FOR UPDATE`), refuses with `ConversationBusy` if the conversation is marked busy, sets the marker (`conversations.busy_token`, a random token, and `busy_until`, now plus `agent.chat.busy_ceiling_seconds`, 120) and loads the history. The run happens with no transaction open. Transaction B locks the row, checks that the token is still its own, stores the turn (positions are computed at that moment), proposes the actions and clears the marker. A request that finds the conversation busy, a turn, a confirmation or a decline, is answered at once with `409` and `Retry-After` (`agent.chat.busy_retry_after_seconds`, 5); the client retries. A marker that outlives `busy_until` (a crashed process) no longer counts; a turn that finishes after another request took the conversation over is not stored and answers `409` too. A run that failed (provider error, a limit) is stored with its stop cause; an exception clears the marker and stores nothing (the cost of such a run is not recorded). The tests in `tests/Feature/Concurrency` run two real processes: a second turn and a confirmation during a run get 409 in well under a second, and both succeed after it; two concurrent confirms of one action make one lead.
 
 | Table | Holds |
 |---|---|
-| `conversations` | `id` (bigint, internal), `public_id` (UUID v4, the only credential in the MVP) |
+| `conversations` | `id` (bigint, internal), `public_id` (UUID v4, the only credential in the MVP), `busy_token` and `busy_until` (the marker of a running turn) |
 | `conversation_turns` | one row per run: `user_message`, `answer` (JSON: the grounded answer, as the client sees it), `stop_cause`, `steps`, `input_tokens`, `output_tokens`, `position` |
 | `conversation_messages` | the transcript in order: `position` (unique per conversation), `role`, `content` (`json`, the blocks of `MessageCodec`, key order kept), `turn_id` (null for the outcome of an action) |
 | `conversation_tool_calls` | per registry tool call: `tool_use_id`, `name`, `input`, `result_content`, `is_error`, `listing_ids`, `citations`, `duration_ms`; `PriorGrounding::fromToolCalls()` is rebuilt from these for the next turn |
@@ -135,7 +135,7 @@ The history sent to the model is the stored messages cut by `HistoryWindow`: the
 
 | Endpoint | What |
 |---|---|
-| `POST /api/v1/chat` | `message` (1 to 2000 characters, no NUL byte), optional `conversation_id`. Returns `conversation_id`, `answer`, `listing_ids`, `citations`, `follow_up_questions`, `pending_action` (null or the action that waits), `stop_cause`. An unknown or malformed id is a 404 with one body for both. Rate limited per address by the limiter `chat` (`agent.chat.rate_limit_per_minute`, 10). |
+| `POST /api/v1/chat` | `message` (1 to 2000 characters, no NUL byte), optional `conversation_id`. Returns `conversation_id`, `answer`, `listing_ids`, `citations`, `follow_up_questions`, `pending_action` (null or the action that waits), `stop_cause`. An unknown or malformed id is a 404 with one body for both. Rate limited per address by the limiter `chat` (`agent.chat.rate_limit_per_minute`, 10). `409` with `Retry-After` while a turn of the conversation is running. |
 | `GET /api/v1/chat/{conversation_id}` | the user messages and final answers only, oldest first, and the pending action; no tool payloads, no system prompt. Three queries however long the conversation. |
 | `POST /api/v1/chat/{conversation_id}/actions/{action_id}/confirm` and `.../decline` | the user's decision, see below |
 
@@ -149,20 +149,20 @@ Decision: ADR 0058. `create_dealer_lead` takes `listing_id`, `contact_name`, `em
 user        client             API (ChatController)        agent / model            database
  │  message    │                       │                          │                      │
  │────────────▶│  POST /chat           │                          │                      │
- │             │──────────────────────▶│  turn: lock, run loop ──▶│ create_dealer_lead   │
+ │             │──────────────────────▶│  turn: mark busy, run ──▶│ create_dealer_lead   │
  │             │                       │◀── proposal (nothing done) ┘                    │
  │             │                       │──────────────────────────────────────────────── ▶ pending_actions: pending
  │             │◀── answer + pending_action (summary)                                    │ leads: unchanged
  │◀─ shows it ─│                       │                          │                      │
  │  "Confirm"  │                       │                          │                      │
  │────────────▶│  POST .../confirm     │                          │                      │
- │             │──────────────────────▶│  lock conversation, re-check listing (active)   │
+ │             │──────────────────────▶│  lock conversation (409 if busy), re-check listing  │
  │             │                       │──────────────────────────────────────────────── ▶ lead created + action confirmed (one transaction)
  │             │◀── 200 {status: confirmed, lead_id}                                     │ + an [action outcome] message
  │  next message ─▶ POST /chat ───────▶│  the model sees the outcome message ───────────▶│
 ```
 
-`confirm` and `decline` are idempotent: a repeat answers 200 with the same body and creates nothing (concurrent confirms are serialised by the conversation lock; a test runs two processes). Errors: 404 for an unknown action, a malformed id or an action of another conversation (one body for all); 409 for an action that was declined, replaced or failed, and for a listing that is no longer active (checked again at confirmation; the action becomes `failed`); 410 for an expired one (recorded as `expired`).
+`confirm` and `decline` are idempotent: a repeat answers 200 with the same body and creates nothing (concurrent confirms are serialised by the row lock of the conversation; a test runs two processes). Errors: 404 for an unknown action, a malformed id or an action of another conversation (one body for all); 409 for a conversation that is busy with a turn (with `Retry-After`; nothing changed, send the call again), for an action that was declined, replaced or failed, and for a listing that is no longer active (checked again at confirmation; the action becomes `failed`); 410 for an expired one (recorded as `expired`).
 
 After a confirmation, a decline, an expiry or a failure the conversation gets a user-role message that starts with `[action outcome]` and holds no contact details, so the next turn of the model knows whether a request exists and does not propose it again blindly. The system prompt (version `agent-v2`) explains the message. A user can type the same words, which only changes what the model says: it creates nothing.
 

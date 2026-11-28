@@ -327,6 +327,12 @@ paths:
         read and continue it. An id that is unknown or not a UUID is a 404 with the same body. Every call can cost
         several model calls, so the endpoint is rate limited per client address (10 requests a minute by default,
         counted apart from the searches): beyond that it answers 429 with a `Retry-After` header.
+
+        One conversation runs one turn at a time. While a turn of the conversation is running, another message,
+        confirmation or decline for it is not queued: it is answered at once with
+        409 and a `Retry-After` header, and the client sends it again. If a turn is still marked as running after the
+        server's time ceiling and another request took the conversation over, the first one is not stored and also
+        answers 409.
       operationId: sendChatMessage
       tags: [Chat]
       requestBody:
@@ -345,6 +351,8 @@ paths:
           content:
             application/json:
               schema: { $ref: "#/components/schemas/Error" }
+        "409":
+          $ref: "#/components/responses/ConversationBusy"
         "422":
           description: The message is missing, empty, longer than 2000 characters or not valid text (a NUL byte).
           content:
@@ -392,8 +400,9 @@ paths:
         tells the assistant the outcome.
 
         409: the action was declined, replaced by a newer proposal or could not be carried out, or the listing is no
-        longer available (the action is then marked failed). 410: the action expired. 404: the conversation or the
-        action does not exist, or the action belongs to another conversation.
+        longer available (the action is then marked failed); or the conversation is busy, a turn is running, and the
+        response carries `Retry-After`: send the call again, nothing was changed. 410: the action expired. 404: the
+        conversation or the action does not exist, or the action belongs to another conversation.
       operationId: confirmChatAction
       tags: [Chat]
       parameters:
@@ -411,7 +420,13 @@ paths:
             application/json:
               schema: { $ref: "#/components/schemas/Error" }
         "409":
-          description: The action cannot be confirmed in its state, or the listing is no longer available.
+          description: |
+            The action cannot be confirmed in its state, or the listing is no longer available, or a turn of the
+            conversation is running (with `Retry-After`; retry).
+          headers:
+            Retry-After:
+              description: Seconds to wait before sending the call again; present only when the conversation is busy.
+              schema: { type: integer }
           content:
             application/json:
               schema: { $ref: "#/components/schemas/Error" }
@@ -428,7 +443,8 @@ paths:
       description: |
         The user refuses what the assistant proposed; nothing is created. Idempotent: declining an action that is
         already declined answers 200 with the same body. The next message of the conversation tells the assistant. The
-        errors are those of confirm: 409 for an action that was confirmed, replaced or failed, 410 for one that expired.
+        errors are those of confirm: 409 for an action that was confirmed, replaced or failed, or (with `Retry-After`)
+        when a turn of the conversation is running, 410 for one that expired.
       operationId: declineChatAction
       tags: [Chat]
       parameters:
@@ -446,7 +462,13 @@ paths:
             application/json:
               schema: { $ref: "#/components/schemas/Error" }
         "409":
-          description: The action cannot be declined in its state.
+          description: |
+            The action cannot be declined in its state, or a turn of the conversation is running (with `Retry-After`;
+            retry).
+          headers:
+            Retry-After:
+              description: Seconds to wait before sending the call again; present only when the conversation is busy.
+              schema: { type: integer }
           content:
             application/json:
               schema: { $ref: "#/components/schemas/Error" }
@@ -459,6 +481,17 @@ paths:
           $ref: "#/components/responses/ServerError"
 components:
   responses:
+    ConversationBusy:
+      description: |
+        A turn of this conversation is running, or this request's turn was taken over by another request after the
+        ceiling expired and was not stored. Nothing was changed; send the message again after `Retry-After` seconds.
+      headers:
+        Retry-After:
+          description: Seconds to wait before sending the request again.
+          schema: { type: integer }
+      content:
+        application/json:
+          schema: { $ref: "#/components/schemas/Error" }
     TooManyRequests:
       description: This address has used up its request allowance; wait `Retry-After` seconds.
       headers:

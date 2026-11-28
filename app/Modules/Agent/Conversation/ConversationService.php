@@ -11,15 +11,18 @@ use App\Modules\Agent\Loop\AgentLoop;
 use App\Modules\Agent\Loop\AgentResult;
 use Illuminate\Support\Facades\DB;
 use Illuminate\Support\Str;
+use Throwable;
 
 /**
  * A conversation turn: load the history, run the agent, store what the run produced (ADR 0057).
  *
- * The whole turn is one transaction that holds a row lock on the conversation, so two requests for the same
- * conversation run one after the other and their messages never interleave. The lock is held while the model is
- * asked, which bounds a conversation to one running turn; other conversations are not affected. A run that failed
- * (provider error, a limit) is a result like any other and is stored with its stop cause; an exception, a bug, rolls
- * the whole turn back, so nothing of it is left half stored.
+ * No transaction is open while the model is asked. A turn is two short transactions around the run: the first locks
+ * the conversation row, refuses if the conversation is busy and marks it busy with a token of its own; the second
+ * locks the row again, checks that the mark is still its own and stores the turn. A request that finds the mark gets
+ * ConversationBusy at once instead of waiting. A mark expires after `agent.chat.busy_ceiling_seconds`, so a crashed
+ * process does not hold the conversation for good; a turn that finishes after another one took over is not stored.
+ * A run that failed (provider error, a limit) is a result like any other and is stored with its stop cause; an
+ * exception, a bug, stores nothing and clears the mark.
  */
 final readonly class ConversationService
 {
@@ -30,37 +33,61 @@ final readonly class ConversationService
      * @param  list<string>  $allowedTools
      *
      * @throws ConversationNotFound When the id is given and names no conversation.
+     * @throws ConversationBusy When a turn of the conversation is running, or this one was taken over before it finished.
      */
     public function turn(?string $conversationId, string $message, array $allowedTools): TurnOutcome
     {
-        return DB::transaction(function () use ($conversationId, $message, $allowedTools): TurnOutcome {
+        [$conversation, $token, $history, $prior] = DB::transaction(function () use ($conversationId): array {
             $conversation = $conversationId === null
                 ? Conversation::query()->create(['public_id' => Str::uuid()->toString()])
                 : Conversation::lockedByPublicId($conversationId);
+            if ($conversation->isBusy()) {
+                throw ConversationBusy::running();
+            }
+            $token = $conversation->markBusy();
 
-            $stored = $conversation->messages()->get();
             $history = (new HistoryWindow(config()->integer('agent.chat.history_max_chars')))
-                ->fit(array_values($stored->map(static fn (ConversationMessage $m) => $m->toMessage())->all()));
-            $calls = $conversation->toolCalls()->get();
-            $prior = PriorGrounding::fromToolCalls(array_values($calls->map(static fn (ConversationToolCall $c) => $c->toToolCall())->all()));
+                ->fit(array_values($conversation->messages()->get()->map(static fn (ConversationMessage $m) => $m->toMessage())->all()));
+            $prior = PriorGrounding::fromToolCalls(array_values($conversation->toolCalls()->get()->map(static fn (ConversationToolCall $c) => $c->toToolCall())->all()));
 
+            return [$conversation, $token, $history, $prior];
+        });
+
+        try {
             $result = $this->loop->run($message, $history, $allowedTools, $prior);
 
-            $this->store($conversation, $message, $result, $stored->last()->position ?? 0, $calls->last()->position ?? 0);
-
-            // A proposal is stored, never carried out; the last one of the run is the one that stays pending.
-            foreach ($result->toolCalls as $call) {
-                if ($call->result->pendingAction !== null && ! $call->result->isError) {
-                    $this->actions->propose($conversation, $call->result->pendingAction);
+            return DB::transaction(function () use ($conversation, $token, $message, $result): TurnOutcome {
+                $locked = Conversation::query()->whereKey($conversation->id)->lockForUpdate()->firstOrFail();
+                if ($locked->busy_token !== $token) {
+                    throw ConversationBusy::takenOver();
                 }
-            }
 
-            return new TurnOutcome($conversation->public_id, $result, $this->actions->current($conversation));
-        });
+                $this->store($locked, $message, $result);
+
+                // A proposal is stored, never carried out; the last one of the run is the one that stays pending.
+                foreach ($result->toolCalls as $call) {
+                    if ($call->result->pendingAction !== null && ! $call->result->isError) {
+                        $this->actions->propose($locked, $call->result->pendingAction);
+                    }
+                }
+                Conversation::release($locked->id, $token);
+
+                return new TurnOutcome($locked->public_id, $result, $this->actions->current($locked));
+            });
+        } catch (Throwable $e) {
+            // Whatever went wrong, the next request must not wait for the ceiling. The cost of a run that threw is
+            // not recorded: the result is gone with the exception (the loop logged its usage when it finished).
+            Conversation::release($conversation->id, $token);
+
+            throw $e;
+        }
     }
 
-    private function store(Conversation $conversation, string $userMessage, AgentResult $result, int $lastMessage, int $lastCall): void
+    private function store(Conversation $conversation, string $userMessage, AgentResult $result): void
     {
+        // Positions are taken now, under the lock, from what is stored: the history that the run saw may have moved.
+        $lastMessage = $conversation->nextMessagePosition() - 1;
+        $lastCall = $conversation->lastToolCallPosition();
         $turn = ConversationTurn::query()->create([
             'conversation_id' => $conversation->id,
             'position' => $conversation->turns()->count() + 1,

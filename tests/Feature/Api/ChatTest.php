@@ -181,6 +181,23 @@ it('creates no lead when the user declines, and cannot then confirm', function (
         ->and(Lead::query()->count())->toBe(0);
 });
 
+it('answers 409 with Retry-After, as JSON, for a message, a confirmation and a decline while a turn runs', function () {
+    [$id, $actionId] = proposedOverHttp();
+    Conversation::query()->where('public_id', $id)->update(['busy_token' => 'someone', 'busy_until' => now()->addMinute()]);
+    config(['agent.chat.busy_retry_after_seconds' => 7]);
+
+    $responses = [
+        chat(['message' => 'hello again', 'conversation_id' => $id]),
+        $this->postJson("/api/v1/chat/{$id}/actions/{$actionId}/confirm"),
+        $this->postJson("/api/v1/chat/{$id}/actions/{$actionId}/decline"),
+    ];
+
+    foreach ($responses as $response) {
+        $response->assertStatus(409)->assertValidResponse(409)->assertHeader('Retry-After', '7')->assertJsonStructure(['message']);
+    }
+    expect(Lead::query()->count())->toBe(0)->and(PendingAction::query()->firstOrFail()->status->value)->toBe('pending');
+});
+
 it('answers 410 for an action that expired', function () {
     config(['agent.actions.expires_after_seconds' => 60]);
     [$id, $actionId] = proposedOverHttp();
