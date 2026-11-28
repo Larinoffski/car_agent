@@ -1,6 +1,7 @@
 <?php
 
 use App\Modules\Listings\Models\Listing;
+use Illuminate\Support\Facades\Artisan;
 use Illuminate\Support\Facades\DB;
 
 function snapshot(): array
@@ -48,4 +49,29 @@ it('inserts in chunks without changing the data', function () {
 it('rejects a count or a dealer number below one', function () {
     $this->artisan('listings:seed', ['--count' => 0])->assertFailed();
     $this->artisan('listings:seed', ['--dealers' => 0])->assertFailed();
+});
+
+it('refuses to delete data outside local and testing without --force', function (string $environment) {
+    $this->artisan('listings:seed', ['--count' => 5, '--dealers' => 1])->assertSuccessful();
+    app()->detectEnvironment(fn () => $environment);
+
+    $this->artisan('listings:seed', ['--count' => 7, '--dealers' => 1])->assertFailed();
+
+    expect(DB::table('listings')->count())->toBe(5);
+
+    $this->artisan('listings:seed', ['--count' => 7, '--dealers' => 1, '--force' => true])->assertSuccessful();
+
+    expect(DB::table('listings')->count())->toBe(7);
+})->with(['staging', 'production']);
+
+it('says in its description that it deletes leads, listings and dealers', function () {
+    expect(Artisan::all()['listings:seed']->getDescription())->toContain('leads, listings and dealers');
+});
+
+it('rejects a chunk that would exceed the bind parameter limit', function () {
+    $this->artisan('listings:seed', ['--count' => 5, '--dealers' => 1, '--chunk' => 5000])
+        ->expectsOutputToContain('--chunk must be between 1 and 4000')
+        ->assertFailed();
+
+    $this->artisan('listings:seed', ['--count' => 5, '--dealers' => 1, '--chunk' => 4000])->assertSuccessful();
 });
