@@ -66,7 +66,7 @@ it('scores a retrieval that puts the relevant chunk first with 1 on every metric
     $result = evaluateOne(goldenQuestion('zephyr engine powertrain warranty', ['zephyr engine']))->first();
 
     expect($result->recall)->toBe(1.0)->and($result->reciprocalRank)->toBe(1.0)->and($result->ndcg)->toBe(1.0)
-        ->and($result->documentHit)->toBeTrue()->and($result->empty)->toBeFalse()->and($result->unanswerable)->toBeFalse();
+        ->and($result->documentHit)->toBe(1.0)->and($result->empty)->toBeFalse()->and($result->unanswerable)->toBeFalse();
 });
 
 it('scores an overlapping relevant pair as one passage, so a deduplicated result is not penalised', function () {
@@ -84,7 +84,7 @@ it('scores 0 and marks the question unanswerable when no chunk holds the whole a
     $result = evaluateOne(goldenQuestion('zephyr engine quasar loan', ['zephyr engine', 'quasar loan']))->first();
 
     expect($result->recall)->toBe(0.0)->and($result->reciprocalRank)->toBe(0.0)->and($result->ndcg)->toBe(0.0)
-        ->and($result->unanswerable)->toBeTrue()->and($result->documentHit)->toBeTrue();
+        ->and($result->unanswerable)->toBeTrue()->and($result->documentHit)->toBe(1.0);
 });
 
 it('marks an empty result, and scores 0 with no document hit', function () {
@@ -92,7 +92,7 @@ it('marks an empty result, and scores 0 with no document hit', function () {
 
     $result = evaluateOne(goldenQuestion('absentword', ['zephyr engine']), RetrievalMode::Fulltext)->first();
 
-    expect($result->empty)->toBeTrue()->and($result->recall)->toBe(0.0)->and($result->documentHit)->toBeFalse();
+    expect($result->empty)->toBeTrue()->and($result->recall)->toBe(0.0)->and($result->documentHit)->toBe(0.0);
 });
 
 it('scores a result that has the document but not the relevant chunk as a document hit with recall 0', function () {
@@ -101,7 +101,7 @@ it('scores a result that has the document but not the relevant chunk as a docume
     // Retrieval is limited to one passage and the question matches the quasar paragraph best.
     $result = evaluateOne(goldenQuestion('quasar loan fixed interest rate', ['nebula shuttle']), RetrievalMode::Fulltext, k: 1)->first();
 
-    expect($result->recall)->toBe(0.0)->and($result->documentHit)->toBeTrue();
+    expect($result->recall)->toBe(0.0)->and($result->documentHit)->toBe(1.0);
 });
 
 it('hands the filters of the question to the retriever', function () {
@@ -133,4 +133,24 @@ it('computes its metrics with the shared metric functions over the ranking the r
         ->and($result->reciprocalRank)->toBe(RetrievalMetrics::reciprocalRankAtK($ranked, $relevant, 5))
         ->and($result->recall)->toBe(RetrievalMetrics::recallAtK($ranked, $relevant, 5))
         ->and($result->ndcg)->toBe(RetrievalMetrics::ndcgAtK($ranked, $relevant, 5));
+});
+
+it('works out what a random ranking would score: the pool is the chunks that pass the question\'s filters', function () {
+    foreach (range(1, 7) as $i) {
+        indexedDocument("filler text number{$i} about nothing", ['topic' => DocumentTopic::Returns]);
+    }
+    $wanted = indexedDocument('zephyr engine paragraph.', ['topic' => DocumentTopic::Warranty]);
+    $evaluation = app(RetrievalEvaluation::class);
+
+    // 8 chunks, 1 relevant, k = 5: recall 5/8, document hit 5/8 too (the document is one chunk).
+    $unfiltered = $evaluation->chance(goldenQuestion('zephyr', ['zephyr engine']), 5);
+
+    expect($unfiltered->recall)->toEqualWithDelta(5 / 8, 1e-12)
+        ->and($unfiltered->documentHit)->toEqualWithDelta(5 / 8, 1e-12)
+        ->and($unfiltered->empty)->toBeFalse();
+
+    // Scoped to the warranty topic the pool is that one chunk: chance is certain.
+    $scoped = $evaluation->chance(goldenQuestion('zephyr', ['zephyr engine'], null, DocumentTopic::Warranty), 5);
+
+    expect($scoped->recall)->toEqualWithDelta(1.0, 1e-12);
 });

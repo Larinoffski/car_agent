@@ -175,7 +175,7 @@ class RetrievalEvalCommand extends Command
 
     /**
      * @param  list<RetrievalMode>  $modes
-     * @return array<string, list<QuestionResult>> Mode name => results, in question order.
+     * @return array<string, list<QuestionResult>> Mode name (or `chance`) => results, in question order.
      */
     private function evaluate(GoldenSet $set, array $modes, ConnectionInterface $db): array
     {
@@ -183,7 +183,8 @@ class RetrievalEvalCommand extends Command
         $evaluation = app(RetrievalEvaluation::class);
 
         $run = function () use ($set, $modes, $evaluation): array {
-            $results = [];
+            // What a random ranking would score, to read the modes against.
+            $results = ['chance' => array_map(fn (GoldenQuestion $q): QuestionResult => $evaluation->chance($q, self::K), $set->questions)];
             foreach ($modes as $mode) {
                 $results[$mode->value] = $evaluation->evaluate($set, $mode, self::K);
             }
@@ -264,7 +265,7 @@ class RetrievalEvalCommand extends Command
             sprintf('%.3f', $mean(static fn (QuestionResult $r): float => $r->recall)),
             sprintf('%.3f', $mean(static fn (QuestionResult $r): float => $r->reciprocalRank)),
             sprintf('%.3f', $mean(static fn (QuestionResult $r): float => $r->ndcg)),
-            sprintf('%.3f', $mean(static fn (QuestionResult $r): float => $r->documentHit ? 1.0 : 0.0)),
+            sprintf('%.3f', $mean(static fn (QuestionResult $r): float => $r->documentHit)),
         ];
     }
 
