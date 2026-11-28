@@ -20,6 +20,11 @@ function knowledgeDocument(string $body, array $attributes = []): DealerDocument
     return $document;
 }
 
+beforeEach(function () {
+    // Pinned: the scores below are those of RRF with k = 60 and the parser is the one of the AND semantics.
+    config(['knowledge.retrieval.parser' => 'websearch', 'knowledge.retrieval.rrf_k' => 60]);
+});
+
 /** @return list<int> Document ids of the passages, in order. */
 function knowledgeDocumentIds(string $uri): array
 {

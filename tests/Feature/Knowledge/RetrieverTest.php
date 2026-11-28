@@ -13,7 +13,12 @@ use Illuminate\Support\Facades\DB;
 require_once __DIR__.'/Helpers.php';
 
 beforeEach(function () {
-    config(['knowledge.chunking.size' => 150, 'knowledge.chunking.overlap' => 0]);
+    // The parser and the RRF constant are pinned: most of these tests are about the shape of the ranking, which
+    // does not depend on the shipped defaults (the next-to-last test checks those).
+    config([
+        'knowledge.chunking.size' => 150, 'knowledge.chunking.overlap' => 0,
+        'knowledge.retrieval.parser' => 'websearch', 'knowledge.retrieval.rrf_k' => 60,
+    ]);
 });
 
 it('returns the best passage first, with the citation that locates it in the document', function () {
@@ -272,4 +277,13 @@ it('uses the chunking-independent search parser and depth of its own configurati
     config(['knowledge.retrieval.parser' => 'websearch']);
 
     expect(retrieve('zephyr absentword', mode: RetrievalMode::Fulltext))->toBe([]);
+});
+
+it('ships with the parser and RRF constant chosen by the evaluation in docs/rag.md', function () {
+    // Read from the file, not from config(): the environment of a test run may override a key.
+    $defaults = require config_path('knowledge.php');
+
+    expect($defaults['retrieval']['parser'])->toBe('or')
+        ->and($defaults['retrieval']['rrf_k'])->toBe(10)
+        ->and($defaults['retrieval']['candidates'])->toBe(50);
 });

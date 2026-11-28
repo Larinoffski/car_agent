@@ -23,8 +23,8 @@ return [
     */
     'retrieval' => [
         'candidates' => (int) env('KNOWLEDGE_RETRIEVAL_CANDIDATES', 50),
-        'rrf_k' => (int) env('KNOWLEDGE_RETRIEVAL_RRF_K', 60),
-        'parser' => env('KNOWLEDGE_RETRIEVAL_PARSER', 'websearch'),
+        'rrf_k' => (int) env('KNOWLEDGE_RETRIEVAL_RRF_K', 10),
+        'parser' => env('KNOWLEDGE_RETRIEVAL_PARSER', 'or'),
     ],
 
 ];
