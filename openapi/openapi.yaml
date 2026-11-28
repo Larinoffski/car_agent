@@ -19,3 +19,216 @@ paths:
                 type: string
         "500":
           description: The application failed to boot.
+  /api/v1/listings:
+    get:
+      summary: List active listings
+      description: |
+        Returns active listings only, each with its dealer embedded. The list is cursor-paginated: follow
+        `links.next` (or pass `meta.next_cursor` as `cursor`) until `meta.next_cursor` is null. Every filter
+        is optional and filters combine with AND. `make` and `model` are exact, case-sensitive matches.
+        Ties in the sort key are broken by `id`, so pages never repeat or skip a listing.
+      operationId: listListings
+      tags: [Listings]
+      parameters:
+        - name: make
+          in: query
+          schema: { type: string, maxLength: 64 }
+          example: Toyota
+        - name: model
+          in: query
+          schema: { type: string, maxLength: 64 }
+          example: RAV4
+        - name: year_min
+          in: query
+          schema: { type: integer, minimum: 1900, maximum: 2100 }
+        - name: year_max
+          in: query
+          description: Must not be lower than `year_min`.
+          schema: { type: integer, minimum: 1900, maximum: 2100 }
+        - name: price_min
+          in: query
+          description: Minimum price in cents.
+          schema: { type: integer, minimum: 0 }
+        - name: price_max
+          in: query
+          description: Maximum price in cents. Must not be lower than `price_min`.
+          schema: { type: integer, minimum: 0 }
+        - name: mileage_max
+          in: query
+          description: Maximum mileage in kilometres.
+          schema: { type: integer, minimum: 0 }
+        - name: body_type
+          in: query
+          schema: { $ref: "#/components/schemas/BodyType" }
+        - name: transmission
+          in: query
+          schema: { $ref: "#/components/schemas/Transmission" }
+        - name: fuel_type
+          in: query
+          schema: { $ref: "#/components/schemas/FuelType" }
+        - name: dealer_id
+          in: query
+          schema: { type: integer, minimum: 1 }
+        - name: sort
+          in: query
+          description: |
+            `newest` orders by creation time, latest first; `price_asc` and `price_desc` order by price.
+          schema:
+            type: string
+            enum: [newest, price_asc, price_desc]
+            default: newest
+        - name: cursor
+          in: query
+          description: Opaque cursor taken from `meta.next_cursor` or `meta.prev_cursor` of a previous response.
+          schema: { type: string }
+        - name: per_page
+          in: query
+          schema: { type: integer, minimum: 1, maximum: 100, default: 20 }
+      responses:
+        "200":
+          description: One page of listings.
+          content:
+            application/json:
+              schema: { $ref: "#/components/schemas/ListingPage" }
+        "422":
+          description: A query parameter is invalid.
+          content:
+            application/json:
+              schema: { $ref: "#/components/schemas/ValidationError" }
+        "500":
+          $ref: "#/components/responses/ServerError"
+  /api/v1/listings/{id}:
+    get:
+      summary: Get one listing
+      description: Returns a listing with its dealer. Sold listings are returned too.
+      operationId: getListing
+      tags: [Listings]
+      parameters:
+        - name: id
+          in: path
+          required: true
+          schema: { type: integer, minimum: 1 }
+      responses:
+        "200":
+          description: The listing.
+          content:
+            application/json:
+              schema:
+                type: object
+                required: [data]
+                properties:
+                  data: { $ref: "#/components/schemas/Listing" }
+        "404":
+          description: No listing has this id.
+          content:
+            application/json:
+              schema: { $ref: "#/components/schemas/Error" }
+        "500":
+          $ref: "#/components/responses/ServerError"
+components:
+  responses:
+    ServerError:
+      description: Unexpected server error.
+      content:
+        application/json:
+          schema: { $ref: "#/components/schemas/Error" }
+  schemas:
+    Error:
+      type: object
+      required: [message]
+      properties:
+        message: { type: string }
+    ValidationError:
+      type: object
+      required: [message, errors]
+      properties:
+        message: { type: string }
+        errors:
+          type: object
+          description: Error messages by parameter name.
+          additionalProperties:
+            type: array
+            items: { type: string }
+    BodyType:
+      type: string
+      enum: [sedan, suv, hatchback, coupe, convertible, wagon, pickup, minivan, van]
+    Transmission:
+      type: string
+      enum: [automatic, manual]
+    FuelType:
+      type: string
+      enum: [gasoline, diesel, hybrid, plug_in_hybrid, electric]
+    ListingStatus:
+      type: string
+      enum: [active, sold]
+    Dealer:
+      type: object
+      required: [id, name, city, province]
+      properties:
+        id: { type: integer }
+        name: { type: string }
+        city: { type: string }
+        province:
+          type: string
+          description: Two-letter Canadian province or territory code.
+          pattern: "^[A-Z]{2}$"
+    Listing:
+      type: object
+      required:
+        - id
+        - dealer
+        - make
+        - model
+        - year
+        - mileage_km
+        - price_cents
+        - body_type
+        - transmission
+        - fuel_type
+        - title
+        - description
+        - status
+        - created_at
+        - updated_at
+      properties:
+        id: { type: integer }
+        dealer: { $ref: "#/components/schemas/Dealer" }
+        make: { type: string }
+        model: { type: string }
+        year: { type: integer }
+        mileage_km: { type: integer, minimum: 0 }
+        price_cents:
+          type: integer
+          minimum: 0
+          description: Price in Canadian cents; money is never a float.
+        body_type: { $ref: "#/components/schemas/BodyType" }
+        transmission: { $ref: "#/components/schemas/Transmission" }
+        fuel_type: { $ref: "#/components/schemas/FuelType" }
+        title: { type: string }
+        description: { type: string }
+        status: { $ref: "#/components/schemas/ListingStatus" }
+        created_at: { type: string, format: date-time }
+        updated_at: { type: string, format: date-time }
+    ListingPage:
+      type: object
+      required: [data, links, meta]
+      properties:
+        data:
+          type: array
+          items: { $ref: "#/components/schemas/Listing" }
+        links:
+          type: object
+          required: [first, last, prev, next]
+          properties:
+            first: { type: [string, "null"] }
+            last: { type: [string, "null"] }
+            prev: { type: [string, "null"], description: URL of the previous page, null on the first page. }
+            next: { type: [string, "null"], description: URL of the next page, null on the last page. }
+        meta:
+          type: object
+          required: [path, per_page, next_cursor, prev_cursor]
+          properties:
+            path: { type: string }
+            per_page: { type: integer }
+            next_cursor: { type: [string, "null"] }
+            prev_cursor: { type: [string, "null"] }
