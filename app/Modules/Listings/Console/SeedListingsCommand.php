@@ -17,7 +17,7 @@ class SeedListingsCommand extends Command
         {--chunk=1000 : Rows per insert statement}
         {--force : Run outside local and testing}';
 
-    protected $description = 'Delete leads, listings and dealers and replace them with deterministic synthetic data';
+    protected $description = 'Delete leads, listings and dealers (and with them dealer documents and their chunks) and replace them with deterministic synthetic data';
 
     public function handle(ListingSeeder $seeder): int
     {
@@ -38,7 +38,7 @@ class SeedListingsCommand extends Command
         }
 
         if (! $this->option('force') && ! $this->laravel->environment(['local', 'testing'])) {
-            $this->error('This deletes all leads, listings and dealers; outside local and testing it needs --force.');
+            $this->error('This deletes all leads, listings, dealers and dealer documents; outside local and testing it needs --force.');
 
             return self::FAILURE;
         }
