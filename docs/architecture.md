@@ -92,6 +92,8 @@ ADR 0022 lists them; one environment variable selects each implementation, code 
 | LLM | `LLM_PROVIDER` | `fake` | `anthropic`, `openai` (stubs) | `App\Shared\Llm\LlmClient`, `config/llm.php` |
 | Domain events | `EVENT_BUS_DRIVER` | `log` | `rabbitmq` (profile `rabbitmq`) | `App\Shared\Events\EventBus`, `config/eventbus.php` |
 
+A driver is switched by setting its variable in the committed `envs/<env>.env` (non-secret configuration, ADR 0010); the secrets file holds only secrets.
+
 Optional services run as compose profiles defined in `compose.local.yaml` (ADR 0034) and enabled through `COMPOSE_PROFILES`: `redis` (Redis and Horizon) and `rabbitmq`. Plain `make up` starts none of them. Staging and production define none.
 
 Keys the stack would otherwise miss (the RabbitMQ user and password, provider API keys) come from the committed `envs/mock.env` for `local` and `test`; real values in the local secrets file override them (ADR 0031).
