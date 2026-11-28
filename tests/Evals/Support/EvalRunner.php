@@ -11,9 +11,9 @@ use App\Shared\Llm\TextBlock;
 
 /**
  * Runs one case through the real loop and the real tools. With the fake LLM provider (the default) the model's side
- * is the recorded turns of the case, replayed in order. With any other provider the recorded turns are not used and
- * the configured client answers instead: the same cases and expectations, a live model. That path is the reason the
- * runner reads the provider; it has not been run, because the real clients are stubs (docs/agent.md).
+ * is the recorded turns of the case, replayed in order. Intended, not existing: with any other provider the recorded
+ * turns are skipped so that the configured client answers the same cases, checked by the same expectations. The
+ * runner only reads the provider for that; the path has never run, because the real clients are stubs (docs/agent.md).
  */
 final class EvalRunner
 {

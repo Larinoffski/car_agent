@@ -10,9 +10,10 @@ return [
     'max_output_tokens' => (int) env('AGENT_MAX_OUTPUT_TOKENS', 2048),
 
     /*
-    | Hard limits of one run. Hitting one ends the run with a stop cause and a fallback answer, never an exception.
+    | Limits of one run. Hitting one ends the run with a stop cause and a fallback answer, never an exception.
     | 'max_steps' counts model calls. 'token_budget' is the sum of input and output tokens of all calls of the run
-    | (the input of every call repeats the earlier turns, so it grows with each step). 'timeout_seconds' is wall
+    | (the input of every call repeats the earlier turns, so it grows with each step). It is a soft limit: it is
+    | compared with the usage only between model calls, so one call can overshoot it. 'timeout_seconds' is wall
     | clock time, checked between model calls and before each tool call: a single call that hangs is the client's
     | timeout to cut. 'max_tool_calls_per_step' is how many tool calls of one model response are run; the rest of that
     | response is answered as not run.

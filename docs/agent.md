@@ -10,7 +10,7 @@ The assistant answers a question by asking a language model, running the tools t
 |---|---|
 | `app/Modules/Agent/Loop` | `AgentLoop`, `AgentResult`, `StopCause`, `AgentSettings`, `SystemPrompt`, `RunState` |
 | `app/Modules/Agent/Tools` | the `Tool` contract, `ToolResult`, `ToolRegistry`, `ToolExecutor`, `ToolCall`, `InputValidator`, `ToolOutput`, and the four tools |
-| `app/Modules/Agent/Answer` | `FinalAnswerSchema`, `FinalAnswer`, `Grounding`, `GroundingResult` |
+| `app/Modules/Agent/Answer` | `FinalAnswerSchema`, `FinalAnswer`, `Grounding`, `GroundingResult`, `PriorGrounding` |
 | `config/agent.php` | model name, limits, caps of tool output |
 | `tests/Unit/Agent`, `tests/Feature/Agent` | tests of the parts and of the loop |
 | `tests/Evals`, `tests/Fixtures/llm` | the evals: runner, world seeder, one JSON file per case |
@@ -35,7 +35,7 @@ user message + history ──▶ request: system prompt, messages, tool definiti
                                                           └──▶ call the model again
 ```
 
-`AgentLoop::run(string $userMessage, array $history, array $allowedTools): AgentResult` (`$history` is a list of `App\Shared\Llm\Message`, oldest first, may be empty). One step is one model call. A response that holds `tool_use` blocks has all of them executed, in order, and their results go back in one user message. A response without tool use ends the run: its text is the answer. A `final_answer` call that is valid ends the run at once, and the other tool uses in that response are answered as "not run".
+`AgentLoop::run(string $userMessage, array $history, array $allowedTools, ?PriorGrounding $prior = null): AgentResult` (`$history` is a list of `App\Shared\Llm\Message`, oldest first, may be empty; `$prior` is explained under grounding). One step is one model call. A response that holds `tool_use` blocks has them executed in order, up to `agent.limits.max_tool_calls_per_step` (5) per response, and their results go back in one user message; the limits are checked before each one, and a tool use that is not run (over the cap, or the run ended) is answered as "not run". A response without tool use ends the run: its text is the answer. A `final_answer` call that is valid ends the run at once, and the other tool uses in that response are answered as "not run".
 
 ### Limits and stop causes
 
@@ -48,9 +48,10 @@ Config in `config/agent.php`, read when `AgentLoop` is resolved. Reaching a limi
 | `token_budget` | input plus output tokens of all calls of the run reached the budget | `agent.limits.token_budget` (30000) |
 | `timeout` | wall clock of the run reached the limit | `agent.limits.timeout_seconds` (60) |
 | `max_tokens` | a model call was cut off by its output limit | `agent.max_output_tokens` (2048) per call |
+| `empty_response` | the model answered with neither text nor a tool use | |
 | `provider_error` | the `LlmClient` threw (logged) | |
 
-A limit is checked after a response, before its tools run, and again after the tools ran. So at the step limit the tools of the last response are not run, and a tool that is slow can end the run as `timeout` before the next call. A `final_answer` that arrives with the call that crossed the budget is accepted. The token budget counts the input of every call, which repeats the earlier turns, so it grows faster than the conversation; the default is a first guess that nothing has checked against a real model. The timeout cannot interrupt one call that hangs, only the real client's own timeout can.
+A limit is checked after a response, before each tool use of that response, and again after the tools ran. So at the step limit the tools of the last response are not run, and a slow tool ends the run as `timeout` before the rest of its response runs. A `final_answer` that arrives with the call that crossed the budget is accepted. The token budget is a soft limit: it is compared with the usage only between model calls, so one call can overshoot it by that call's size, and nothing stops a call in progress. It counts the input of every call, which repeats the earlier turns, so it grows faster than the conversation; the default is a first guess that nothing has checked against a real model. The timeout cannot interrupt one call that hangs, only the real client's own timeout can.
 
 The transcript always ends well formed: every `tool_use` has a `tool_result`, also when the run stopped (those are marked as errors, "not run"). A caller can store `AgentResult::transcript` and send it as history. It holds the messages of this run, from the user message on, not the history it was given.
 
@@ -85,7 +86,7 @@ An allow-list that names a tool that does not exist makes `AgentLoop::run` throw
 
 ### What a result looks like to the model (`ToolOutput`)
 
-One class decides it. The result is JSON with a fixed field order, scores rounded to six decimals, no timestamps or other changing values: the same data gives the same text. A text field is cut to `agent.tools.max_field_chars` (1500) characters, and the whole result to `agent.tools.max_result_bytes` (8000) bytes by dropping trailing list items and adding `"truncated": true`. The ids and citations that the result lists in `ToolResult` are only those that survived the cut, so the grounding check compares with what the model actually saw. The tools run a fixed number of queries however many hits there are (tests for `search_listings`, `compare_listings` and `search_docs`; `get_listing` reads one row).
+One class decides it. The result is JSON with a fixed field order, scores rounded to six decimals, no timestamps or other changing values: the same data gives the same text. A text field is cut to `agent.tools.max_field_chars` (1500) characters before escaping (`&`, `<` and `>` become `&amp;`, `&lt;` and `&gt;`, so data cannot close the delimiter or pass for escaped data), and the whole result to `agent.tools.max_result_bytes` (8000) bytes: `search_listings` and `search_docs` drop trailing list items, `get_listing` and `compare_listings` cut every text shorter (the field cap halves until the result fits); both add `"truncated": true`. A test walks the output of every tool and requires each string to be wrapped or to be a field of a fixed set of enum and hash fields. The ids and citations that the result lists in `ToolResult` are only those that survived the cut, so the grounding check compares with what the model actually saw. The tools run a fixed number of queries however many hits there are (tests for `search_listings`, `compare_listings` and `search_docs`; `get_listing` reads one row).
 
 ### The trust boundary
 
@@ -103,13 +104,15 @@ The delimiter lowers the chance that a model obeys injected text; it does not re
 
 The model gives its answer by calling `final_answer` (ADR 0055), whose schema is in `FinalAnswerSchema`: `answer` (required), `listing_ids`, `citations` (each `document_id` and `chunk_position`), `follow_up_questions`. The input is validated; an invalid answer goes back as an error result and the model can try again within the limits. If the model ends with plain text instead, the text is wrapped as the answer (no ids, no citations, `plainTextAnswer` true).
 
-`Grounding` then checks the answer against the tool calls of the run, in code:
+`Grounding` then checks the answer against the tool calls of the run, and of the earlier runs of the conversation when the caller passes them, in code:
 
 - Every id of `listing_ids` must have been in the result of a call that succeeded (`search_listings`, `get_listing` or `compare_listings`).
 - Every citation must match, by document id and chunk position, a passage that `search_docs` returned in the run. The citation in the result is the `Citation` the tool returned, not what the model wrote.
 - What does not match is dropped, and a line saying which and why is added to `groundingViolations`; the run still ends as `completed`. Duplicates are removed.
 
-This checks that an id or a passage was shown to the model in the run. It does not check that the sentence is true.
+**Across the turns of a conversation** (ADR 0055). Grounding sees the tool calls of the current run. An id or a citation from an earlier turn is stripped, unless the caller passes `PriorGrounding::fromToolCalls($earlierToolCalls)` as the last argument of `run`: the `ToolCall`s that were stored with the earlier runs, of which the listing ids and citations of the successful ones count as seen. The loop never reads ids out of the text of `$history`. A caller that stores conversations has to store the tool calls (`AgentResult::toolCalls`, with the ids and citations of each result) next to the transcript.
+
+This checks that an id or a passage was shown to the model in the conversation. It does not check that the sentence is true.
 
 ## The system prompt
 
@@ -142,7 +145,7 @@ A case holds the user message, optional history, the allowed tools, optional con
 
 **What they do not show:** anything about a model. A recorded turn picks the right tool because the fixture says so; that is not evidence that a model would. They measure no tool-choice accuracy, answer quality, hallucination rate or injection resistance.
 
-**Live runs, later.** `EvalRunner` replays the recorded turns only when `LLM_PROVIDER=fake`; with another provider the turns are ignored and the configured client answers the same user messages, checked by the same expectations. That path is not implemented beyond this condition and has not been run: the real clients are stubs. The expectations that depend on a script (`steps`, the exact calls) would need loosening for a live run.
+**Live runs, later.** Intended, not existing: the runner is meant to let the same cases run against a real model. Today `EvalRunner` only skips the recorded turns when `LLM_PROVIDER` is not `fake`, so that a configured client would answer the same user messages; nothing else exists for it, it has never run, and it cannot, because the real clients are stubs. The expectations that depend on a script (`steps`, the exact calls) would need loosening for a live run.
 
 ## How to run and use
 
