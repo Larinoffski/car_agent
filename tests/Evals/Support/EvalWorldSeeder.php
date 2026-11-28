@@ -15,9 +15,8 @@ use App\Modules\Listings\Models\Listing;
  * Writes the records the eval cases name, so that the tools run against real rows and the expected ids are real. Call
  * it inside a test that rolls its database back.
  *
- * No embeddings are written: an HNSW index keeps the entries of rolled-back rows until autovacuum runs, and the
- * evals write enough of them to push the live rows of a later test out of the candidates of a vector search. The
- * tools therefore find the records by full-text search, and the queries of the cases use words that the records
+ * No embeddings are written: the evals check the loop, not the vector side, which the tests of the searches cover.
+ * The tools therefore find the records by full-text search, and the queries of the cases use words that the records
  * contain. A document has the one chunk the chunker would cut from its short body.
  */
 final class EvalWorldSeeder

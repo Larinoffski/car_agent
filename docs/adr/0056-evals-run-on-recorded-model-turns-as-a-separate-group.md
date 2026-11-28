@@ -26,7 +26,7 @@ The loop, the tools, the validation, the limits and the grounding need tests tha
 - Evals in the normal run: they are fast and deterministic, but they are a different kind of test (cases and expectations as data) and a live run of the same cases will not be, so they get their own entry point from the start.
 - Hand-written Pest tests per scenario: the scenarios would be code, not data, and could not be pointed at a live client.
 - A mocked database: the point is that ids, scores and caps come from the real tools.
-- Embed the seeded rows: the tools would then also exercise the vector side, but the rows of every case, rolled back, probably leave dead entries in the HNSW indexes until autovacuum runs, and with embeddings `ListingHybridSearchTest` failed in 3 of 9 full runs (docs/agent.md). The vector side is covered by the tests of the searches.
+- Embed the seeded rows: the tools would then also exercise the vector side, which the tests of the searches cover; the evals check the loop, so they stay without embeddings (a vector search over rows that earlier tests rolled back is kept exact by `tests/Pest.php`, see docs/agent.md). The vector side is covered by the tests of the searches.
 
 ## Consequences
 
