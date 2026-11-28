@@ -26,6 +26,9 @@ use Illuminate\Database\Eloquent\Relations\BelongsTo;
  * @property string $title
  * @property string $description
  * @property ListingStatus $status
+ * @property string|null $embedding_model Model string of the embedder that produced the stored vector.
+ * @property string|null $embedding_hash SHA-256 over the model string and the embedded text.
+ * @property CarbonImmutable|null $embedded_at
  * @property CarbonImmutable $created_at
  * @property CarbonImmutable $updated_at
  */
@@ -50,6 +53,7 @@ class Listing extends Model
             'transmission' => Transmission::class,
             'fuel_type' => FuelType::class,
             'status' => ListingStatus::class,
+            'embedded_at' => 'immutable_datetime',
             'created_at' => 'immutable_datetime',
             'updated_at' => 'immutable_datetime',
         ];
