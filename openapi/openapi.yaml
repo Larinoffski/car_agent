@@ -186,7 +186,13 @@ paths:
         "429":
           $ref: "#/components/responses/TooManyRequests"
         "500":
-          $ref: "#/components/responses/ServerError"
+          description: |
+            Unexpected server error. It is also the answer to `mode=hybrid` (the default mode) when the server runs with
+            another vector store than `pgvector`: hybrid search is computed in PostgreSQL and fails loudly instead of
+            degrading. Such a deployment must send `mode=fulltext` or `mode=vector` explicitly.
+          content:
+            application/json:
+              schema: { $ref: "#/components/schemas/Error" }
   /api/v1/listings/{id}:
     get:
       summary: Get one listing

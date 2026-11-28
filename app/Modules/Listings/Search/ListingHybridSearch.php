@@ -5,7 +5,6 @@ namespace App\Modules\Listings\Search;
 use App\Shared\VectorStore\PgvectorStore;
 use App\Shared\VectorStore\VectorStore;
 use Illuminate\Database\Connection;
-use Illuminate\Database\ConnectionInterface;
 use InvalidArgumentException;
 use RuntimeException;
 
@@ -22,7 +21,7 @@ use RuntimeException;
 final class ListingHybridSearch
 {
     public function __construct(
-        private readonly ConnectionInterface $db,
+        private readonly Connection $db,
         private readonly VectorStore $vectors,
         private readonly ListingQueryVector $queryVector,
         private readonly FullTextQuery $textQuery,
@@ -60,11 +59,14 @@ final class ListingHybridSearch
 
         if ($vector !== null) {
             // The inner query orders by the bare distance so the HNSW index can serve it; the outer one adds the id.
+            // Table, key and column come from the same mapping PgvectorStore uses, so both read one column.
+            ['table' => $table, 'key' => $key, 'column' => $column] = $this->vectors->collection('listings');
+            [$table, $key, $column] = [$this->vectors->wrap($table), $this->vectors->wrap($key), $this->vectors->wrap($column)];
             $literal = $this->vectors->literal($vector);
             $lists[] = 'SELECT id, rnk FROM vector_ranked';
             $ctes[] = 'vector_ranked AS (SELECT id, row_number() OVER (ORDER BY dist, id) AS rnk FROM ('
-                ."SELECT id, embedding <=> ?::vector AS dist FROM listings WHERE embedding IS NOT NULL{$where} "
-                .'ORDER BY embedding <=> ?::vector LIMIT ?) AS v)';
+                ."SELECT {$key} AS id, {$column} <=> ?::vector AS dist FROM {$table} WHERE {$column} IS NOT NULL{$where} "
+                ."ORDER BY {$column} <=> ?::vector LIMIT ?) AS v)";
             $bindings = [...$bindings, $literal, ...$filterBindings, $literal, $this->candidates];
         }
 
@@ -75,7 +77,7 @@ final class ListingHybridSearch
 
         $rows = $vector === null
             ? $this->db->select($sql, $bindings)
-            : $this->vectors->withScanSettings(fn (Connection $db): array => $db->select($sql, $bindings));
+            : $this->vectors->guardDimensions(count($vector), fn (): array => $this->vectors->withScanSettings(fn (Connection $db): array => $db->select($sql, $bindings)));
 
         $scores = [];
         foreach ($rows as $row) {

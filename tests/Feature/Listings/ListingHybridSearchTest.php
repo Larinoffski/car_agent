@@ -304,3 +304,27 @@ it('never reads the embedding column into a listing', function () {
     }
     expect($hits[0]->listing->getAttributes())->not->toHaveKey('embedding');
 });
+
+it('reads the vector column the vector store is configured with, as the vector search does', function () {
+    // A second vector column that only some listings have; the collection mapping points at it.
+    DB::statement('ALTER TABLE listings ADD COLUMN embedding_alt vector(256)');
+    config(['vector.collections.listings.column' => 'embedding_alt']);
+    app()->forgetInstance(VectorStore::class);
+    app()->instance(Embedder::class, new FixedQueryEmbedder(queryVector()));
+
+    $onAlt = Listing::factory()->create(['description' => 'text']);
+    $onDefault = Listing::factory()->create(['description' => 'text']);
+    DB::update('UPDATE listings SET embedding_alt = ?::vector WHERE id = ?', ['['.implode(',', queryVector()).']', $onAlt->id]);
+    tiltedEmbedding($onDefault, 0.0);
+
+    // Neither listing matches the query text, so only the vector list can return one.
+    expect(hybridIds('zephyr'))->toBe([$onAlt->id])
+        ->and(array_map(fn (ListingSearchHit $h): int => $h->listing->id, app(ListingVectorSearch::class)->search('zephyr', 10)))->toBe([$onAlt->id]);
+});
+
+it('reports a vector of the wrong dimension as the store does', function () {
+    app()->instance(Embedder::class, new FixedQueryEmbedder([1.0, 0.0, 0.0]));
+    tiltedEmbedding(Listing::factory()->create(['description' => 'zephyr']), 0.1);
+
+    expect(fn () => hybridHits('zephyr'))->toThrow(InvalidArgumentException::class, 'dimensions');
+});

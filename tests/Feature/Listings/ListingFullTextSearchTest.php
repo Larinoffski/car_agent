@@ -118,13 +118,13 @@ it('returns nothing, not an error, for a query without searchable terms', functi
     expect(textHits($query))->toBe([]);
 })->with(['punctuation' => '!!! ???', 'stop words' => 'the and of to', 'symbols' => '-- ++ __']);
 
-it('requires every term with the websearch and plain parsers', function (string $parser) {
-    config(['search.fulltext.parser' => $parser]);
+it('requires every term with the websearch parser', function () {
+    config(['search.fulltext.parser' => 'websearch']);
     $both = textListing('zephyr quasar');
     textListing('zephyr only');
 
     expect(textHitIds('zephyr quasar'))->toBe([$both->id]);
-})->with(['websearch', 'plain']);
+});
 
 it('accepts a listing with any term, and ranks the one with more terms first, with the or parser', function () {
     config(['search.fulltext.parser' => 'or']);
@@ -138,7 +138,7 @@ it('accepts a listing with any term, and ranks the one with more terms first, wi
         ->and($ids)->not->toContain($none->id);
 });
 
-it('treats websearch syntax as syntax with the websearch parser and as plain words with the others', function () {
+it('treats websearch syntax as syntax with the websearch parser and as plain words with the or parser', function () {
     $zephyr = textListing('zephyr');
     $quasar = textListing('quasar');
 
@@ -155,13 +155,13 @@ it('does not turn query text into tsquery syntax', function (string $parser) {
 
     expect(fn () => textHits("zephyr' & !( | <-> :* quasar"))->not->toThrow(Throwable::class);
     expect(textHitIds('zephyr :* | quasar'))->toBeArray();
-})->with(['websearch', 'plain', 'or']);
+})->with(['websearch', 'or']);
 
-it('rejects an unknown parser', function () {
-    config(['search.fulltext.parser' => 'fancy']);
+it('rejects an unknown parser, plain included', function (string $parser) {
+    config(['search.fulltext.parser' => $parser]);
 
-    expect(fn () => textHits('zephyr'))->toThrow(InvalidArgumentException::class, 'fancy');
-});
+    expect(fn () => textHits('zephyr'))->toThrow(InvalidArgumentException::class, $parser);
+})->with(['fancy', 'plain']);
 
 it('loads the dealers of all hits with one query', function () {
     foreach (range(1, 5) as $i) {

@@ -24,7 +24,7 @@ class RetrievalEvalCommand extends Command
 
     protected $signature = 'listings:retrieval-eval
         {--file= : Golden set file (default resources/retrieval/golden-queries.json)}
-        {--parser= : Full-text parser for this run: websearch, plain or or}
+        {--parser= : Full-text parser for this run: websearch or or}
         {--rrf-k= : RRF k for this run}
         {--candidates= : Candidates per list in hybrid mode for this run}
         {--modes=fulltext,vector,hybrid : Modes to run, comma separated}

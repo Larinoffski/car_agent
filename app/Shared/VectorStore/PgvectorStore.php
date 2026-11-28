@@ -120,9 +120,11 @@ final class PgvectorStore implements VectorStore
     }
 
     /**
+     * Where a collection lives, from config/vector.php: the one source for every query on the vector column.
+     *
      * @return array{table: string, key: string, column: string}
      */
-    private function collection(string $name): array
+    public function collection(string $name): array
     {
         return $this->collections[$name]
             ?? throw new InvalidArgumentException("Vector collection [{$name}] is not configured in config/vector.php.");
@@ -137,7 +139,7 @@ final class PgvectorStore implements VectorStore
         return $this->database->connection();
     }
 
-    private function wrap(string $identifier): string
+    public function wrap(string $identifier): string
     {
         return $this->db()->getQueryGrammar()->wrap($identifier);
     }
@@ -150,7 +152,7 @@ final class PgvectorStore implements VectorStore
      * @param  callable(): T  $query
      * @return T
      */
-    private function guardDimensions(int $given, callable $query): mixed
+    public function guardDimensions(int $given, callable $query): mixed
     {
         try {
             return $query();

@@ -12,7 +12,6 @@ use App\Modules\Listings\Search\ListingHybridSearch;
 use App\Modules\Listings\Search\ListingQueryVector;
 use App\Shared\VectorStore\VectorStore;
 use Illuminate\Contracts\Foundation\Application;
-use Illuminate\Database\ConnectionInterface;
 use Illuminate\Support\ServiceProvider;
 
 class ListingsServiceProvider extends ServiceProvider
@@ -26,7 +25,7 @@ class ListingsServiceProvider extends ServiceProvider
         ));
 
         $this->app->bind(ListingHybridSearch::class, fn (Application $app): ListingHybridSearch => new ListingHybridSearch(
-            $app->make(ConnectionInterface::class),
+            $app->make('db.connection'),
             $app->make(VectorStore::class),
             $app->make(ListingQueryVector::class),
             $app->make(FullTextQuery::class),
