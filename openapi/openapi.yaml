@@ -221,6 +221,89 @@ paths:
               schema: { $ref: "#/components/schemas/Error" }
         "500":
           $ref: "#/components/responses/ServerError"
+  /api/v1/knowledge/search:
+    get:
+      summary: Retrieve passages of dealer documents that answer a question
+      description: |
+        Returns the passages of dealer documents (warranty, trade-in, financing, service and returns policies) that
+        best match the text `q`, best first. Each passage carries the `citation` that locates it: the document, its
+        dealer and topic, the position of the chunk in the document and the character offsets of the passage in the
+        body of the document (`start_offset` from 0, `end_offset` exclusive, counted in characters, not bytes), so a
+        client can check the passage against the document. `mode` chooses how chunks are matched:
+
+        - `fulltext`: PostgreSQL full-text search over the text of the chunks. `score` is the text rank (`ts_rank`).
+        - `vector`: the question is embedded and the chunks whose embedding is closest by cosine similarity are
+          returned; chunks without an embedding are not found. `score` is the cosine similarity, 0 to 1. The nearest
+          chunks are returned however far they are: there is no similarity threshold.
+        - `hybrid` (the default): the best matches of both lists are fused with Reciprocal Rank Fusion. `score` is the
+          fused rank score, the sum of `1 / (k + rank)` over the lists the chunk is in, so it is small (at most
+          `2 / (k + 1)`).
+
+        Scores are comparable within one response only, never between modes. The mode that answered is returned in
+        `meta.mode`. Chunks of one document can overlap; of two result chunks that share text only the better
+        ranked is returned, so no passage repeats text of another one of the same document. The filters are
+        optional, exact and combine with AND. A `q` without any letter or digit has nothing to match and gives an
+        empty `data` in `fulltext` and `hybrid` mode. Every call runs a query and the embedder, so the endpoint is
+        rate limited per client address (60 requests a minute by default, counted apart from the listing search):
+        beyond that it answers 429 with a `Retry-After` header. The vector and hybrid lists are computed in
+        PostgreSQL: with another vector store than `pgvector` the modes `vector` and `hybrid` (the default) answer 500
+        and only `fulltext` works.
+      operationId: searchKnowledge
+      tags: [Knowledge]
+      parameters:
+        - name: q
+          in: query
+          required: true
+          description: A question or keywords. Must not contain a NUL byte and must be valid UTF-8.
+          schema: { type: string, minLength: 1, maxLength: 200 }
+          example: How long is the powertrain warranty?
+        - name: mode
+          in: query
+          description: How the chunks are matched; see the description of the operation.
+          schema: { $ref: "#/components/schemas/RetrievalMode" }
+        - name: limit
+          in: query
+          schema: { type: integer, minimum: 1, maximum: 20, default: 5 }
+        - name: dealer_id
+          in: query
+          description: Only documents of this dealer.
+          schema: { type: integer, minimum: 1 }
+        - name: topic
+          in: query
+          description: Only documents about this topic.
+          schema: { $ref: "#/components/schemas/DocumentTopic" }
+      responses:
+        "200":
+          description: The best passages, best first.
+          content:
+            application/json:
+              schema:
+                type: object
+                required: [data, meta]
+                properties:
+                  data:
+                    type: array
+                    items: { $ref: "#/components/schemas/Passage" }
+                  meta:
+                    type: object
+                    required: [mode]
+                    properties:
+                      mode: { $ref: "#/components/schemas/RetrievalMode" }
+        "422":
+          description: A query parameter is missing or invalid.
+          content:
+            application/json:
+              schema: { $ref: "#/components/schemas/ValidationError" }
+        "429":
+          $ref: "#/components/responses/TooManyRequests"
+        "500":
+          description: |
+            Unexpected server error. It is also the answer to `mode=hybrid` (the default mode) and `mode=vector` when
+            the server runs with another vector store than `pgvector`: those lists are computed in PostgreSQL and fail
+            loudly instead of degrading. Such a deployment must send `mode=fulltext` explicitly.
+          content:
+            application/json:
+              schema: { $ref: "#/components/schemas/Error" }
 components:
   responses:
     TooManyRequests:
@@ -337,6 +420,47 @@ components:
                 between the query and the listing, 0 to 1 (a negative similarity is reported as 0). `hybrid`: the
                 Reciprocal Rank Fusion score, the sum of `1 / (k + rank)` over the lists the listing is in, at most
                 `2 / (k + 1)`. Only compare scores within one response.
+    DocumentTopic:
+      type: string
+      enum: [warranty, trade_in, financing, service, returns]
+    RetrievalMode:
+      type: string
+      enum: [fulltext, vector, hybrid]
+      default: hybrid
+      description: |
+        `fulltext`: PostgreSQL full-text search. `vector`: nearest embeddings by cosine similarity. `hybrid`: both,
+        fused with Reciprocal Rank Fusion.
+    Citation:
+      description: |
+        Where a passage comes from. The passage is the characters `start_offset` to `end_offset` (exclusive) of the
+        body of the document, counted from 0 in characters (code points), not bytes.
+      type: object
+      required: [document_id, document_title, dealer_id, topic, chunk_position, start_offset, end_offset]
+      properties:
+        document_id: { type: integer }
+        document_title: { type: string }
+        dealer_id: { type: integer }
+        topic: { $ref: "#/components/schemas/DocumentTopic" }
+        chunk_position: { type: integer, minimum: 0, description: "Index of the chunk within its document, from 0." }
+        start_offset: { type: integer, minimum: 0 }
+        end_offset: { type: integer, minimum: 1 }
+    Passage:
+      description: A passage of a dealer document that matches the question, with its citation.
+      type: object
+      required: [text, score, citation]
+      properties:
+        text:
+          type: string
+          description: The passage, exactly as it is in the document body between the offsets of the citation.
+        score:
+          type: number
+          minimum: 0
+          description: |
+            How well the passage matches; higher is better, and the meaning depends on the mode. `fulltext`: the text
+            rank (`ts_rank`), positive and not bounded by 1. `vector`: the cosine similarity, 0 to 1 (a negative
+            similarity is reported as 0). `hybrid`: the Reciprocal Rank Fusion score, the sum of `1 / (k + rank)` over
+            the lists the chunk is in, at most `2 / (k + 1)`. Only compare scores within one response.
+        citation: { $ref: "#/components/schemas/Citation" }
     ListingPage:
       type: object
       required: [data, links, meta]

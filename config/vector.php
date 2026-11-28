@@ -31,8 +31,9 @@ return [
     ],
 
     /*
-    | GET /api/v1/listings/search is public and every call runs the embedder and an index scan, so it is rate
-    | limited per client address (limiter 'listing-search', see AppServiceProvider).
+    | GET /api/v1/listings/search and GET /api/v1/knowledge/search are public and every call runs the embedder and an
+    | index scan, so each is rate limited per client address (limiters 'listing-search' and 'knowledge-search', see
+    | AppServiceProvider): the same allowance, counted separately.
     */
     'search' => [
         'rate_limit_per_minute' => (int) env('SEARCH_RATE_LIMIT_PER_MINUTE', 60),
