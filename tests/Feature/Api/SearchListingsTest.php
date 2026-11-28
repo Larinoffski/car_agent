@@ -172,3 +172,33 @@ it('is not mistaken for a listing id', function () {
     $this->getJson('/api/v1/listings/search?q=car')->assertOk();
     $this->getJson('/api/v1/listings/searching')->assertNotFound()->assertValidResponse(404);
 });
+
+it('answers 429 as JSON once an address has used up the search rate limit', function () {
+    config(['vector.search.rate_limit_per_minute' => 3]);
+
+    foreach (range(1, 3) as $_) {
+        $this->getJson('/api/v1/listings/search?q=car')->assertOk();
+    }
+
+    $this->getJson('/api/v1/listings/search?q=car')
+        ->assertStatus(429)
+        ->assertValidResponse(429)
+        ->assertHeader('Retry-After')
+        ->assertJsonStructure(['message']);
+});
+
+it('counts the search limit per client address', function () {
+    config(['vector.search.rate_limit_per_minute' => 1]);
+
+    $this->withServerVariables(['REMOTE_ADDR' => '203.0.113.1'])->getJson('/api/v1/listings/search?q=car')->assertOk();
+    $this->withServerVariables(['REMOTE_ADDR' => '203.0.113.1'])->getJson('/api/v1/listings/search?q=car')->assertStatus(429);
+    $this->withServerVariables(['REMOTE_ADDR' => '203.0.113.2'])->getJson('/api/v1/listings/search?q=car')->assertOk();
+});
+
+it('does not limit the other listing endpoints', function () {
+    config(['vector.search.rate_limit_per_minute' => 1]);
+
+    foreach (range(1, 3) as $_) {
+        $this->getJson('/api/v1/listings')->assertOk();
+    }
+});

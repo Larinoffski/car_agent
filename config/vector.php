@@ -29,4 +29,12 @@ return [
         'iterative_scan' => env('VECTOR_ITERATIVE_SCAN', 'relaxed_order'),
     ],
 
+    /*
+    | GET /api/v1/listings/search is public and every call runs the embedder and an index scan, so it is rate
+    | limited per client address (limiter 'listing-search', see AppServiceProvider).
+    */
+    'search' => [
+        'rate_limit_per_minute' => (int) env('SEARCH_RATE_LIMIT_PER_MINUTE', 60),
+    ],
+
 ];

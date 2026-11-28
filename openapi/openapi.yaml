@@ -109,6 +109,8 @@ paths:
         first, each with its dealer embedded and a `score`. There is no pagination: the response holds at most
         `limit` listings. Listings that are not embedded yet are not found. Filters are optional, exact and
         combine with AND. A `q` without any letter or digit has no meaning to match and gives an empty `data`.
+        Every call embeds the query and scans the index, so the endpoint is rate limited per client address
+        (60 requests a minute by default): beyond that it answers 429 with a `Retry-After` header.
       operationId: searchListings
       tags: [Listings]
       parameters:
@@ -160,6 +162,8 @@ paths:
           content:
             application/json:
               schema: { $ref: "#/components/schemas/ValidationError" }
+        "429":
+          $ref: "#/components/responses/TooManyRequests"
         "500":
           $ref: "#/components/responses/ServerError"
   /api/v1/listings/{id}:
@@ -192,6 +196,15 @@ paths:
           $ref: "#/components/responses/ServerError"
 components:
   responses:
+    TooManyRequests:
+      description: This address has used up its request allowance; wait `Retry-After` seconds.
+      headers:
+        Retry-After:
+          description: Seconds until the next request is allowed.
+          schema: { type: integer }
+      content:
+        application/json:
+          schema: { $ref: "#/components/schemas/Error" }
     ServerError:
       description: Unexpected server error.
       content:
