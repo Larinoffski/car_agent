@@ -19,7 +19,12 @@ dataset('agent eval cases', function () {
 it('meets the expectations of the case', function (EvalCase $case) {
     $world = EvalWorldSeeder::seed();
 
-    $result = EvalRunner::run($case, $world);
+    $failures = [];
+    foreach (EvalRunner::steps($case, $world) as $i => $step) {
+        foreach (Expectations::failures($case, $step['result'], $world, $step['expect']) as $failure) {
+            $failures[] = ($i === 0 ? '' : "follow-up {$i}: ").$failure;
+        }
+    }
 
-    expect(Expectations::failures($case, $result, $world))->toBe([], $case->description);
+    expect($failures)->toBe([], $case->description);
 })->with('agent eval cases');

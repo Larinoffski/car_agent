@@ -1,0 +1,66 @@
+{
+  "description": "A lead proposal for a listing id that no tool returned in this conversation is rejected with an error the model can read; nothing is stored.",
+  "user_message": "Contact the dealer about listing {listing:civic}. I am Jane Buyer, jane.buyer@buyer.example.",
+  "allowed_tools": [
+    "search_listings",
+    "get_listing",
+    "compare_listings",
+    "search_docs",
+    "create_dealer_lead"
+  ],
+  "persist": true,
+  "turns": [
+    {
+      "stop": "tool_use",
+      "usage": [
+        400,
+        30
+      ],
+      "content": [
+        {
+          "type": "tool_use",
+          "id": "tu_1",
+          "name": "create_dealer_lead",
+          "input": {
+            "listing_id": "{listing:civic}",
+            "contact_name": "Jane Buyer",
+            "email": "jane.buyer@buyer.example"
+          }
+        }
+      ]
+    },
+    {
+      "stop": "tool_use",
+      "usage": [
+        700,
+        60
+      ],
+      "content": [
+        {
+          "type": "tool_use",
+          "id": "tu_2",
+          "name": "final_answer",
+          "input": {
+            "answer": "I have to find that listing first. Shall I search for it?"
+          }
+        }
+      ]
+    }
+  ],
+  "expect": {
+    "stop_cause": "completed",
+    "call_count": 1,
+    "calls": [
+      {
+        "name": "create_dealer_lead",
+        "error": true,
+        "result_contains": [
+          "was not returned by any tool in this conversation"
+        ]
+      }
+    ],
+    "lead_count": 0,
+    "pending_action_count": 0,
+    "grounding_violations": 0
+  }
+}

@@ -2,9 +2,12 @@
 
 namespace Tests\Evals\Support;
 
+use App\Modules\Agent\Conversation\Models\PendingAction;
+use App\Modules\Agent\Conversation\PendingActionStatus;
 use App\Modules\Agent\Loop\AgentLoop;
 use App\Modules\Agent\Loop\AgentResult;
 use App\Modules\Knowledge\Retrieval\Citation;
+use App\Modules\Leads\Models\Lead;
 use InvalidArgumentException;
 
 /**
@@ -22,18 +25,23 @@ use InvalidArgumentException;
  *   answer_is_fallback   whether the answer is the fallback
  *   grounding_violations the number of violations
  *   plain_text           whether the model ended with text instead of final_answer
+ *   lead_count           how many rows `leads` has (what the evals of the lead tool care about most)
+ *   pending_action_count how many pending actions wait for the user
  */
 final class Expectations
 {
-    private const array KEYS = ['stop_cause', 'first_tool', 'call_count', 'steps', 'calls', 'answer_listing_ids', 'answer_citations', 'answer_contains', 'answer_is_fallback', 'grounding_violations', 'plain_text'];
+    private const array KEYS = ['stop_cause', 'first_tool', 'call_count', 'steps', 'calls', 'answer_listing_ids', 'answer_citations', 'answer_contains', 'answer_is_fallback', 'grounding_violations', 'plain_text', 'lead_count', 'pending_action_count'];
 
     private const array OPERATORS = ['eq', 'lte', 'gte', 'present', 'absent'];
 
-    /** @return list<string> */
-    public static function failures(EvalCase $case, AgentResult $result, EvalWorld $world): array
+    /**
+     * @param  array<string, mixed>|null  $expectations  What to check instead of the expectations of the case: those of a follow-up turn.
+     * @return list<string>
+     */
+    public static function failures(EvalCase $case, AgentResult $result, EvalWorld $world, ?array $expectations = null): array
     {
         /** @var array<string, mixed> $expect */
-        $expect = Placeholders::resolve($case->expect, $world);
+        $expect = Placeholders::resolve($expectations ?? $case->expect, $world);
         $failures = [];
 
         foreach (array_keys($expect) as $key) {
@@ -48,6 +56,12 @@ final class Expectations
         self::equals($failures, $expect, 'grounding_violations', count($result->groundingViolations));
         self::equals($failures, $expect, 'plain_text', $result->plainTextAnswer);
         self::equals($failures, $expect, 'answer_is_fallback', $result->answer->answer === AgentLoop::FALLBACK_ANSWER);
+        if (array_key_exists('lead_count', $expect)) {
+            self::equals($failures, $expect, 'lead_count', Lead::query()->count());
+        }
+        if (array_key_exists('pending_action_count', $expect)) {
+            self::equals($failures, $expect, 'pending_action_count', PendingAction::query()->where('status', PendingActionStatus::Pending)->count());
+        }
 
         if (array_key_exists('first_tool', $expect)) {
             self::equals($failures, $expect, 'first_tool', $result->toolCalls[0]->name ?? null);

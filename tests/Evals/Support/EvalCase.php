@@ -11,7 +11,7 @@ use JsonException;
  */
 final readonly class EvalCase
 {
-    private const array KEYS = ['description', 'user_message', 'history', 'allowed_tools', 'config', 'turns', 'expect'];
+    private const array KEYS = ['description', 'user_message', 'history', 'allowed_tools', 'config', 'turns', 'expect', 'persist', 'followups'];
 
     /**
      * @param  list<string>  $allowedTools
@@ -19,6 +19,8 @@ final readonly class EvalCase
      * @param  array<string, mixed>  $expect
      * @param  array<string, mixed>  $config  Config overrides for this case, key => value.
      * @param  list<array{role: string, text: string}>  $history
+     * @param  bool  $persist  Run through a stored conversation (ConversationService) instead of the bare loop.
+     * @param  list<array{user_message: string, turns: list<array<mixed>>, expect: array<string, mixed>}>  $followups  Further turns of the same conversation, each with its own recorded turns and expectations.
      */
     private function __construct(
         public string $id,
@@ -29,6 +31,8 @@ final readonly class EvalCase
         public array $config,
         public array $turns,
         public array $expect,
+        public bool $persist = false,
+        public array $followups = [],
     ) {}
 
     /** @param  array<string, mixed>  $data */
@@ -56,7 +60,28 @@ final readonly class EvalCase
         /** @var list<array{role: string, text: string}> $history */
         $history = array_values((array) ($data['history'] ?? []));
 
-        return new self($id, (string) $data['description'], (string) $data['user_message'], $history, $allowed, $config, $turns, $expect);
+        $persist = (bool) ($data['persist'] ?? false);
+        if (! $persist && isset($data['followups'])) {
+            throw new InvalidArgumentException("Eval case [{$id}]: [followups] need [persist]: a follow-up is a turn of a stored conversation.");
+        }
+        if ($persist && $history !== []) {
+            throw new InvalidArgumentException("Eval case [{$id}]: a stored conversation has no [history]; it builds its own.");
+        }
+
+        $followups = [];
+        foreach (array_values((array) ($data['followups'] ?? [])) as $followup) {
+            $followup = (array) $followup;
+            if (! is_string($followup['user_message'] ?? null) || ! is_array($followup['turns'] ?? null) || ! is_array($followup['expect'] ?? null)) {
+                throw new InvalidArgumentException("Eval case [{$id}]: each of [followups] needs [user_message], [turns] and [expect].");
+            }
+            /** @var list<array<mixed>> $followTurns */
+            $followTurns = array_values($followup['turns']);
+            /** @var array<string, mixed> $followExpect */
+            $followExpect = $followup['expect'];
+            $followups[] = ['user_message' => $followup['user_message'], 'turns' => $followTurns, 'expect' => $followExpect];
+        }
+
+        return new self($id, (string) $data['description'], (string) $data['user_message'], $history, $allowed, $config, $turns, $expect, $persist, $followups);
     }
 
     /** @return list<self> Every case of the fixtures, ordered by id. */
