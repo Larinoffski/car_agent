@@ -29,6 +29,8 @@ class AppServiceProvider extends ServiceProvider
         RateLimiter::for('listing-search', fn (Request $request): Limit => Limit::perMinute(config()->integer('vector.search.rate_limit_per_minute'))->by((string) $request->ip()));
         // The chat runs the model, up to several calls per request, so it has a stricter allowance of its own.
         RateLimiter::for('chat', fn (Request $request): Limit => Limit::perMinute(config()->integer('agent.chat.rate_limit_per_minute'))->by((string) $request->ip()));
+        // Reading a conversation and the user's confirm and decline cost no model call, so the allowance is larger.
+        RateLimiter::for('chat-actions', fn (Request $request): Limit => Limit::perMinute(config()->integer('agent.chat.actions_rate_limit_per_minute'))->by((string) $request->ip()));
         RateLimiter::for('knowledge-search', fn (Request $request): Limit => Limit::perMinute(config()->integer('vector.search.rate_limit_per_minute'))->by((string) $request->ip()));
     }
 }

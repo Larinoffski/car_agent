@@ -17,7 +17,7 @@ Route::prefix('v1')->name('api.v1.')->group(function () {
     // The chat has no accounts: the conversation id (a UUID) is its only credential (ADR 0057). A path id that is not a
     // UUID matches no route, so it is a 404 like an id nobody has.
     Route::post('chat', [ChatController::class, 'store'])->middleware('throttle:chat')->name('chat.store');
-    Route::get('chat/{conversation_id}', [ChatController::class, 'show'])->whereUuid('conversation_id')->name('chat.show');
-    Route::post('chat/{conversation_id}/actions/{action_id}/confirm', [ChatActionController::class, 'confirm'])->whereUuid(['conversation_id', 'action_id'])->name('chat.actions.confirm');
-    Route::post('chat/{conversation_id}/actions/{action_id}/decline', [ChatActionController::class, 'decline'])->whereUuid(['conversation_id', 'action_id'])->name('chat.actions.decline');
+    Route::get('chat/{conversation_id}', [ChatController::class, 'show'])->whereUuid('conversation_id')->middleware('throttle:chat-actions')->name('chat.show');
+    Route::post('chat/{conversation_id}/actions/{action_id}/confirm', [ChatActionController::class, 'confirm'])->whereUuid(['conversation_id', 'action_id'])->middleware('throttle:chat-actions')->name('chat.actions.confirm');
+    Route::post('chat/{conversation_id}/actions/{action_id}/decline', [ChatActionController::class, 'decline'])->whereUuid(['conversation_id', 'action_id'])->middleware('throttle:chat-actions')->name('chat.actions.decline');
 });

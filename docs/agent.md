@@ -137,8 +137,8 @@ The history sent to the model is the stored messages cut by `HistoryWindow`: the
 | Endpoint | What |
 |---|---|
 | `POST /api/v1/chat` | `message` (1 to 2000 characters, no NUL byte), optional `conversation_id`. Returns `conversation_id`, `answer`, `listing_ids`, `citations`, `follow_up_questions`, `pending_action` (null or the action that waits), `stop_cause`. An unknown or malformed id is a 404 with one body for both. Rate limited per address by the limiter `chat` (`agent.chat.rate_limit_per_minute`, 10). `409` with `Retry-After` while a turn of the conversation is running. `422` (an error of `conversation_id`) when the conversation already holds `agent.chat.max_turns` (50) turns: every turn loads the stored messages and tool calls, so the length is bounded and the client starts a new conversation. |
-| `GET /api/v1/chat/{conversation_id}` | the user messages and final answers only, oldest first, and the pending action; no tool payloads, no system prompt. Three queries however long the conversation. |
-| `POST /api/v1/chat/{conversation_id}/actions/{action_id}/confirm` and `.../decline` | the user's decision, see below |
+| `GET /api/v1/chat/{conversation_id}` | the user messages and final answers only, oldest first, and the pending action; no tool payloads, no system prompt. Three queries however long the conversation. Rate limited by the limiter `chat-actions` (`agent.chat.actions_rate_limit_per_minute`, 60), shared with confirm and decline. |
+| `POST /api/v1/chat/{conversation_id}/actions/{action_id}/confirm` and `.../decline` | the user's decision, see below; the limiter `chat-actions` applies |
 
 The tools of a chat run are `agent.chat.tools` (default: the four read tools and `create_dealer_lead`). The contract is `openapi/openapi.yaml`.
 

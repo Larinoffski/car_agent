@@ -373,7 +373,9 @@ paths:
       description: |
         Returns the user messages and the final answers of the conversation, oldest first, so that a client can
         restore a session, and the action that waits for the user, if any. Tool calls, tool results and the system
-        prompt are not part of it. The conversation id is the only credential: anyone who has it can read the history.
+        prompt are not part of it. The conversation id is the only credential: anyone who has it can read the history. Rate
+        limited per client address (60 requests a minute by default, shared with confirm and decline, counted apart from
+        the chat and the searches): beyond that it answers 429 with a `Retry-After` header.
       operationId: getChat
       tags: [Chat]
       parameters:
@@ -392,6 +394,8 @@ paths:
           content:
             application/json:
               schema: { $ref: "#/components/schemas/Error" }
+        "429":
+          $ref: "#/components/responses/TooManyRequests"
         "500":
           $ref: "#/components/responses/ServerError"
   /api/v1/chat/{conversation_id}/actions/{action_id}/confirm:
@@ -440,6 +444,8 @@ paths:
           content:
             application/json:
               schema: { $ref: "#/components/schemas/Error" }
+        "429":
+          $ref: "#/components/responses/TooManyRequests"
         "500":
           $ref: "#/components/responses/ServerError"
   /api/v1/chat/{conversation_id}/actions/{action_id}/decline:
@@ -482,6 +488,8 @@ paths:
           content:
             application/json:
               schema: { $ref: "#/components/schemas/Error" }
+        "429":
+          $ref: "#/components/responses/TooManyRequests"
         "500":
           $ref: "#/components/responses/ServerError"
 components:
