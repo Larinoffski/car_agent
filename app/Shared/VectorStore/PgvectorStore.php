@@ -92,6 +92,9 @@ final class PgvectorStore implements VectorStore
             $matches[] = new VectorMatch($row->key, (float) $row->score);
         }
 
+        // relaxed_order may hand rows over slightly out of order; the contract says closest first.
+        usort($matches, static fn (VectorMatch $a, VectorMatch $b): int => $b->score <=> $a->score);
+
         return $matches;
     }
 

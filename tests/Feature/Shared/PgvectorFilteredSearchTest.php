@@ -57,15 +57,20 @@ it('returns the limit for a selective filter when iterative scan is on', functio
     }
 })->with(['relaxed_order', 'strict_order']);
 
-it('keeps strict ordering by similarity with iterative scan on', function () {
-    $store = new PgvectorStore(app('db'), $this->collections, efSearch: 40, iterativeScan: 'strict_order');
+it('orders by similarity in every iterative scan mode', function (string $mode) {
+    $store = new PgvectorStore(app('db'), $this->collections, efSearch: 40, iterativeScan: $mode);
 
-    $scores = array_map(fn ($match) => $match->score, $store->nearest('filtered', $this->query, 10, ['kind' => 'rare']));
-    $sorted = $scores;
-    rsort($sorted);
+    // Relaxed order may hand the rows over slightly out of order, so many different queries are tried.
+    mt_srand(11);
+    foreach (range(1, 60) as $_) {
+        $query = array_map(fn () => mt_rand(-1000, 1000) / 1000, range(1, 8));
+        $scores = array_map(fn ($match) => $match->score, $store->nearest('filtered', $query, 30, ['kind' => 'rare']));
+        $sorted = $scores;
+        rsort($sorted);
 
-    expect($scores)->toBe($sorted);
-});
+        expect($scores)->toBe($sorted);
+    }
+})->with(['relaxed_order', 'strict_order']);
 
 it('applies the settings to one transaction only', function () {
     $store = new PgvectorStore(app('db'), $this->collections, efSearch: 123, iterativeScan: 'strict_order');
