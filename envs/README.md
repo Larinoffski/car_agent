@@ -14,7 +14,7 @@ Per-environment configuration. Files here are committed and contain no secrets.
 ## Secrets
 
 - `local`: `$(SECRETS_DIR)/local.env`, inside the repo but ignored by git. `SECRETS_DIR` defaults to `envs/secrets`. Start from `secrets.env.example`.
-- `test`: no secrets; external services are stubbed. The database is disposable, so its password sits in `envs/test.env`. CI secrets, if needed, come from GitHub Secrets.
+- `test` (and CI): no secrets needed; LLM calls use recorded fixtures, and the mocked keys of `mock.env` are not secrets. The database is disposable, so its password sits in `envs/test.env`. CI secrets, if needed, come from GitHub Secrets.
 - `staging`, `production`: injected at deploy time from the platform secret store. No secret files on disk. A local run of the prod image may read `$(SECRETS_DIR)/<env>.env`.
 
 ## Load order
