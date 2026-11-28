@@ -10,23 +10,24 @@ TODO
             browser / curl
                  │  :8080
                  ▼
-┌──────────────────────────┐   FastCGI :9000   ┌─────────────────────────┐
-│ nginx                    │ ────────────────▶ │ app (php-fpm)           │
-│ HTTP in, every request   │                   │ Laravel, code in        │
-│ goes to index.php        │                   │ /var/www/html           │
-└──────────────────────────┘                   └────────────┬────────────┘
-                                                            │ :5432
-                                                            ▼
-                                               ┌─────────────────────────┐
-                                               │ postgres + pgvector     │
-                                               └─────────────────────────┘
+┌──────────────────────────┐  APP_RUNTIME=fpm: FastCGI :9000  ┌─────────────────────────┐
+│ nginx                    │ ───────────────────────────────▶ │ app                     │
+│ HTTP in, one conf per    │  APP_RUNTIME=frankenphp:         │ php-fpm, or Octane on   │
+│ runtime                  │  HTTP proxy :8000                │ FrankenPHP; Laravel,    │
+└──────────────────────────┘                                  │ code in /var/www/html   │
+                                                              └────────────┬────────────┘
+                                                                           │ :5432
+                                                                           ▼
+                                                              ┌─────────────────────────┐
+                                                              │ postgres + pgvector     │
+                                                              └─────────────────────────┘
          (local only) swagger-ui :8081 reads openapi/openapi.yaml
 ```
 
 | Service | Image | Role |
 |---|---|---|
-| `nginx` | `nginx` | Terminates HTTP and forwards every request to the Laravel front controller over FastCGI. Holds no application code. |
-| `app` | `docker/php/Dockerfile` | php-fpm running Laravel. The `dev` target mounts code from the host; the `prod` target bakes it into the image. |
+| `nginx` | `nginx` | Terminates HTTP and forwards every request to `app`: over FastCGI to the Laravel front controller for `fpm`, as an HTTP reverse proxy to Octane for `frankenphp`. The shared server block is `docker/nginx/default.conf`; it includes the runtime part, `docker/nginx/runtime/${APP_RUNTIME}.conf`. Holds no application code. |
+| `app` | `docker/php/Dockerfile` | Laravel under php-fpm (`APP_RUNTIME=fpm`, default) or under Laravel Octane on FrankenPHP (`APP_RUNTIME=frankenphp`). The `dev` target mounts code from the host; the `prod` target bakes it into the image. |
 | `postgres` | `pgvector/pgvector` | Primary database and default vector store (ADR 0004). |
 | `swagger-ui` | `swaggerapi/swagger-ui` | Local only: renders the API contract from `openapi/openapi.yaml`. |
 
@@ -35,14 +36,19 @@ TODO
 `docker/php/Dockerfile`, multi-stage; compose selects the target by `APP_RUNTIME` and environment.
 
 ```
-                 base-nts  (PHP, extensions, php.ini, fpm.conf)
-                 ┌───┴────────────────┐
-                 ▼                    ▼
-             fpm-dev               fpm-prod
-   local, test                  staging, production
-   code mounted from host       code and vendor in the image
-   Xdebug, Composer             no Composer, OPcache without timestamp checks
+      base-nts  (PHP, extensions, php.ini, fpm.conf)       base-zts  (FrankenPHP image, extensions, php.ini)
+      ┌───┴────────────────┐                               ┌───┴────────────────────┐
+      ▼                    ▼                               ▼                        ▼
+  fpm-dev               fpm-prod                   frankenphp-dev            frankenphp-prod
 ```
+
+| | `*-dev` (local, test) | `*-prod` (staging, production) |
+|---|---|---|
+| Code | mounted from host | in the image with `vendor` |
+| Tooling | Xdebug, Composer | no Composer, OPcache without timestamp checks |
+| `frankenphp-*` | `octane:start --max-requests=1`, root (ADR 0030) | `octane:start`, runs as `www-data` |
+
+The ZTS base comes from the official FrankenPHP image (ADR 0029).
 
 ## Environments
 
@@ -64,6 +70,8 @@ compose.yaml          app, nginx, postgres (healthcheck, pgdata volume, init.sql
 
 Xdebug: off by default, `make up XDEBUG_MODE=debug` turns it on.
 
+Runtime: `fpm` by default, from `APP_RUNTIME` in the committed env file of the environment. A variable on the make command line overrides it without editing the file: `make build up APP_RUNTIME=frankenphp`. Pass it to every `make` call that builds or recreates containers (`build`, `up`); `make test` and `make lint` do not depend on it.
+
 Tests: `make test` runs Pest in the `app` container of the running stack. Locally that is the `local` stack with the settings in `phpunit.xml` switching the application to `testing` and to the `car_agent_test` database in the same Postgres container (ADR 0006); CI runs the `test` environment, where that database is the only one.
 
 ## Configuration
@@ -78,7 +86,7 @@ car_agent/       └──▶ compose.<env>.yaml env_file          → app conta
 <env>.env (optional, secrets)
                                                              │
                                                              ▼
-                                         php-fpm workers (clear_env = no) → Laravel env()
+                                         php-fpm workers (clear_env = no) or Octane → Laravel env()
 ```
 
 Details: [envs/README.md](../envs/README.md).
@@ -86,7 +94,7 @@ Details: [envs/README.md](../envs/README.md).
 ## Data flow
 
 1. A request reaches nginx on port 8080.
-2. nginx passes it to php-fpm in `app` over FastCGI, always with `public/index.php` as the script.
-3. Laravel handles it and reads or writes PostgreSQL.
+2. nginx passes it to `app`: under `fpm` over FastCGI to php-fpm, always with `public/index.php` as the script; under `frankenphp` as an HTTP request to Octane on port 8000.
+3. Laravel handles it and reads or writes PostgreSQL. Under Octane the application stays booted between requests, so code must not keep per-request state in singletons or static properties (ADR 0022).
 
 Decisions behind this design are recorded in [adr/](adr/).
