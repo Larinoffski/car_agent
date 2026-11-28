@@ -61,3 +61,13 @@ it('keeps a two-letter province on a dealer', function () {
 
     expect($dealer->province)->toMatch('/^[A-Z]{2}$/');
 });
+
+it('indexes the foreign key columns', function () {
+    $indexed = fn (string $table, string $column): bool => DB::table('pg_indexes')
+        ->where('tablename', $table)
+        ->where('indexdef', 'like', "%($column)%")
+        ->exists();
+
+    expect($indexed('listings', 'dealer_id'))->toBeTrue()
+        ->and($indexed('leads', 'listing_id'))->toBeTrue();
+});

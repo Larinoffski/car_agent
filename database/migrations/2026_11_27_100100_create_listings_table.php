@@ -11,7 +11,7 @@ return new class extends Migration
     {
         Schema::create('listings', function (Blueprint $table) {
             $table->id();
-            $table->foreignId('dealer_id')->constrained()->cascadeOnDelete();
+            $table->foreignId('dealer_id')->index()->constrained()->cascadeOnDelete();
             $table->string('make', 64);
             $table->string('model', 64);
             $table->smallInteger('year');
