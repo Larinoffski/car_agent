@@ -2,7 +2,13 @@
 
 namespace App\Modules\Agent;
 
+use App\Modules\Agent\Tools\CompareListingsTool;
+use App\Modules\Agent\Tools\GetListingTool;
+use App\Modules\Agent\Tools\SearchDocsTool;
+use App\Modules\Agent\Tools\SearchListingsTool;
 use App\Modules\Agent\Tools\ToolOutput;
+use App\Modules\Agent\Tools\ToolRegistry;
+use Illuminate\Contracts\Foundation\Application;
 use Illuminate\Support\ServiceProvider;
 
 class AgentServiceProvider extends ServiceProvider
@@ -14,5 +20,13 @@ class AgentServiceProvider extends ServiceProvider
             config()->integer('agent.tools.max_field_chars'),
             config()->integer('agent.tools.max_result_bytes'),
         ));
+
+        // The read-only tools of the MVP. Not a singleton: each tool holds a ToolOutput with the caps of the moment.
+        $this->app->bind(ToolRegistry::class, fn (Application $app): ToolRegistry => new ToolRegistry([
+            $app->make(SearchListingsTool::class),
+            $app->make(GetListingTool::class),
+            $app->make(CompareListingsTool::class),
+            $app->make(SearchDocsTool::class),
+        ]));
     }
 }
