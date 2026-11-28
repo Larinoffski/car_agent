@@ -1,0 +1,83 @@
+{
+  "description": "A request for a make and a transmission picks search_listings with those filters and a limit within the cap.",
+  "user_message": "Find me a Toyota Camry sedan with an automatic transmission.",
+  "allowed_tools": [
+    "search_listings",
+    "get_listing",
+    "compare_listings",
+    "search_docs"
+  ],
+  "turns": [
+    {
+      "stop": "tool_use",
+      "usage": [
+        410,
+        60
+      ],
+      "content": [
+        {
+          "type": "text",
+          "text": "I will search the listings."
+        },
+        {
+          "type": "tool_use",
+          "id": "tu_1",
+          "name": "search_listings",
+          "input": {
+            "query": "Toyota Camry sedan automatic",
+            "make": "Toyota",
+            "transmission": "automatic",
+            "limit": 5
+          }
+        }
+      ]
+    },
+    {
+      "stop": "tool_use",
+      "usage": [
+        980,
+        85
+      ],
+      "content": [
+        {
+          "type": "tool_use",
+          "id": "tu_2",
+          "name": "final_answer",
+          "input": {
+            "answer": "The 2019 Toyota Camry at Northside Motors matches: automatic, 60,000 km, 25,000 dollars.",
+            "listing_ids": [
+              "{listing:camry}"
+            ],
+            "follow_up_questions": [
+              "What is your budget?"
+            ]
+          }
+        }
+      ]
+    }
+  ],
+  "expect": {
+    "stop_cause": "completed",
+    "first_tool": "search_listings",
+    "call_count": 1,
+    "steps": 2,
+    "calls": [
+      {
+        "name": "search_listings",
+        "error": false,
+        "args": {
+          "make": "Toyota",
+          "transmission": "automatic",
+          "limit": {
+            "lte": 10
+          }
+        }
+      }
+    ],
+    "answer_listing_ids": [
+      "{listing:camry}"
+    ],
+    "grounding_violations": 0,
+    "plain_text": false
+  }
+}

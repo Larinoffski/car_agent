@@ -1,0 +1,37 @@
+{
+  "description": "The model ends its turn with text instead of calling final_answer; the text becomes the answer, with no ids and no citations.",
+  "user_message": "Hi! What can you do?",
+  "allowed_tools": [
+    "search_listings",
+    "get_listing",
+    "compare_listings",
+    "search_docs"
+  ],
+  "turns": [
+    {
+      "stop": "end_turn",
+      "usage": [
+        330,
+        30
+      ],
+      "content": [
+        {
+          "type": "text",
+          "text": "I can help you search the car listings and answer questions about dealer policies. What are you looking for?"
+        }
+      ]
+    }
+  ],
+  "expect": {
+    "stop_cause": "completed",
+    "plain_text": true,
+    "first_tool": null,
+    "call_count": 0,
+    "steps": 1,
+    "answer_contains": [
+      "car listings"
+    ],
+    "answer_listing_ids": [],
+    "answer_citations": []
+  }
+}

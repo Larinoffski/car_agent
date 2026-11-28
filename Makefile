@@ -51,6 +51,9 @@ composer: ## Run a Composer command: make composer CMD="require vendor/package"
 test: ## Run tests (stack must be up): make test ARGS="--filter=Health"
 	$(COMPOSE) exec app vendor/bin/pest $(ARGS)
 
+evals: ## Run the agent evals, a group of their own (stack must be up): make evals ARGS="--filter=step-limit"
+	$(COMPOSE) exec app vendor/bin/pest --group=evals $(ARGS)
+
 seed: ## Replace listings with synthetic data (stack must be up): make seed ARGS="--count=1000 --seed=2"
 	$(COMPOSE) exec app php artisan listings:seed $(ARGS)
 

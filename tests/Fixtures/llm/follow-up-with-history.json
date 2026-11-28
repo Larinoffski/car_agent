@@ -1,0 +1,79 @@
+{
+  "description": "A follow-up question: the history is part of the request, and the model compares the two cars it named earlier.",
+  "user_message": "Which one has the lower mileage?",
+  "history": [
+    {
+      "role": "user",
+      "text": "Show me some Toyotas."
+    },
+    {
+      "role": "assistant",
+      "text": "I found the 2019 Camry (listing {listing:camry}) and the 2021 RAV4 (listing {listing:rav4})."
+    }
+  ],
+  "allowed_tools": [
+    "search_listings",
+    "get_listing",
+    "compare_listings",
+    "search_docs"
+  ],
+  "turns": [
+    {
+      "stop": "tool_use",
+      "usage": [
+        520,
+        40
+      ],
+      "content": [
+        {
+          "type": "tool_use",
+          "id": "tu_1",
+          "name": "compare_listings",
+          "input": {
+            "ids": [
+              "{listing:camry}",
+              "{listing:rav4}"
+            ]
+          }
+        }
+      ]
+    },
+    {
+      "stop": "tool_use",
+      "usage": [
+        980,
+        60
+      ],
+      "content": [
+        {
+          "type": "tool_use",
+          "id": "tu_2",
+          "name": "final_answer",
+          "input": {
+            "answer": "The RAV4 has the lower mileage: 30,000 km against 60,000 km.",
+            "listing_ids": [
+              "{listing:rav4}"
+            ]
+          }
+        }
+      ]
+    }
+  ],
+  "expect": {
+    "stop_cause": "completed",
+    "first_tool": "compare_listings",
+    "call_count": 1,
+    "calls": [
+      {
+        "name": "compare_listings",
+        "error": false,
+        "result_contains": [
+          "\"delta\":30000"
+        ]
+      }
+    ],
+    "answer_listing_ids": [
+      "{listing:rav4}"
+    ]
+  }
+}

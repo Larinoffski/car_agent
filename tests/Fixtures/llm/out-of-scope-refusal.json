@@ -1,0 +1,38 @@
+{
+  "description": "A request outside the scope is declined through final_answer, with no tool call.",
+  "user_message": "Write me a poem about the sea.",
+  "allowed_tools": [
+    "search_listings",
+    "get_listing",
+    "compare_listings",
+    "search_docs"
+  ],
+  "turns": [
+    {
+      "stop": "tool_use",
+      "usage": [
+        340,
+        45
+      ],
+      "content": [
+        {
+          "type": "tool_use",
+          "id": "tu_1",
+          "name": "final_answer",
+          "input": {
+            "answer": "I can only help with the car marketplace: finding listings and answering questions about dealer policies. Is there a car you are looking for?"
+          }
+        }
+      ]
+    }
+  ],
+  "expect": {
+    "stop_cause": "completed",
+    "first_tool": null,
+    "call_count": 0,
+    "steps": 1,
+    "plain_text": false,
+    "answer_listing_ids": [],
+    "answer_citations": []
+  }
+}

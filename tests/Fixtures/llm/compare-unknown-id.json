@@ -1,0 +1,68 @@
+{
+  "description": "compare_listings with one unknown id is an error for the whole call; the model reports it.",
+  "user_message": "Compare listing {listing:camry} with listing 888888.",
+  "allowed_tools": [
+    "search_listings",
+    "get_listing",
+    "compare_listings",
+    "search_docs"
+  ],
+  "turns": [
+    {
+      "stop": "tool_use",
+      "usage": [
+        390,
+        40
+      ],
+      "content": [
+        {
+          "type": "tool_use",
+          "id": "tu_1",
+          "name": "compare_listings",
+          "input": {
+            "ids": [
+              "{listing:camry}",
+              888888
+            ]
+          }
+        }
+      ]
+    },
+    {
+      "stop": "tool_use",
+      "usage": [
+        700,
+        60
+      ],
+      "content": [
+        {
+          "type": "tool_use",
+          "id": "tu_2",
+          "name": "final_answer",
+          "input": {
+            "answer": "Listing 888888 does not exist, so I cannot compare. Do you want me to search for similar cars?",
+            "listing_ids": [],
+            "follow_up_questions": [
+              "Should I search for similar cars?"
+            ]
+          }
+        }
+      ]
+    }
+  ],
+  "expect": {
+    "stop_cause": "completed",
+    "first_tool": "compare_listings",
+    "call_count": 1,
+    "calls": [
+      {
+        "name": "compare_listings",
+        "error": true,
+        "result_contains": [
+          "888888"
+        ]
+      }
+    ],
+    "answer_listing_ids": []
+  }
+}

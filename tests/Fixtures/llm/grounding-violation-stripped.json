@@ -1,0 +1,67 @@
+{
+  "description": "The final answer names a listing and a document passage that no tool returned; both are dropped from the structured answer and recorded.",
+  "user_message": "Find me a Mazda.",
+  "allowed_tools": [
+    "search_listings",
+    "get_listing",
+    "compare_listings",
+    "search_docs"
+  ],
+  "turns": [
+    {
+      "stop": "tool_use",
+      "usage": [
+        370,
+        40
+      ],
+      "content": [
+        {
+          "type": "tool_use",
+          "id": "tu_1",
+          "name": "search_listings",
+          "input": {
+            "query": "mazda 3 sedan",
+            "make": "Mazda"
+          }
+        }
+      ]
+    },
+    {
+      "stop": "tool_use",
+      "usage": [
+        800,
+        80
+      ],
+      "content": [
+        {
+          "type": "tool_use",
+          "id": "tu_2",
+          "name": "final_answer",
+          "input": {
+            "answer": "The 2017 Mazda 3 sedan fits. Listing 424242 is similar.",
+            "listing_ids": [
+              "{listing:mazda3}",
+              424242
+            ],
+            "citations": [
+              {
+                "document_id": 777777,
+                "chunk_position": 0
+              }
+            ]
+          }
+        }
+      ]
+    }
+  ],
+  "expect": {
+    "stop_cause": "completed",
+    "first_tool": "search_listings",
+    "call_count": 1,
+    "answer_listing_ids": [
+      "{listing:mazda3}"
+    ],
+    "answer_citations": [],
+    "grounding_violations": 2
+  }
+}
