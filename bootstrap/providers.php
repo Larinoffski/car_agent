@@ -1,5 +1,6 @@
 <?php
 
+use App\Modules\Agent\AgentServiceProvider;
 use App\Modules\Knowledge\KnowledgeServiceProvider;
 use App\Modules\Listings\ListingsServiceProvider;
 use App\Providers\AppServiceProvider;
@@ -10,4 +11,5 @@ return [
     SharedServiceProvider::class,
     ListingsServiceProvider::class,
     KnowledgeServiceProvider::class,
+    AgentServiceProvider::class,
 ];
