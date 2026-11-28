@@ -66,4 +66,4 @@ There is no `.env` in the application root.
 
 ## Mocked keys
 
-`mock.env` holds obviously fake values (`mock`) for every key the stack needs but a fresh clone does not have, so compose interpolation and the application start without secrets. It is loaded for `local` and `test` only, never for `staging` and `production`, and holds no real secret (ADR 0031). Add a key there when a new service or provider needs one.
+`mock.env` holds obviously fake values (`mock`) for every key the stack needs but a fresh clone does not have, so compose interpolation and the application start without secrets. It is loaded for `local` and `test` only, never for `staging` and `production`, and holds no real secret (ADR 0031). Add a key there when a new service or provider needs one. `APP_KEY` of the `test` stack is a mock set in `compose.test.yaml`, not here: the tests replace it per run, but the Octane worker needs one to boot.
