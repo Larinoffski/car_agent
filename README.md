@@ -48,7 +48,7 @@ make seed                                   # 20000 listings and 200 dealers, th
 make seed ARGS="--count=1000 --dealers=20 --seed=2"
 ```
 
-`make seed` replaces all dealers, listings and leads; the same `--seed` gives the same data.
+`make seed` deletes all leads, listings and dealers and replaces them; the same `--seed` gives the same data. Outside the `local` and `testing` environments it refuses to run without `--force`.
 
 ```sh
 curl 'http://127.0.0.1:8080/api/v1/listings?make=Toyota&year_min=2020&sort=price_asc&per_page=5'
