@@ -3,9 +3,12 @@
 namespace App\Modules\Listings\Search;
 
 use App\Modules\Listings\Enums\ListingStatus;
+use App\Shared\Search\EqualityFilters;
+use App\Shared\Search\SearchSource;
 
 /**
- * The equality filters every search mode applies, and the rule that only active listings are searched.
+ * The equality filters every search mode applies, the rule that only active listings are searched, and the
+ * table the PostgreSQL searches run over.
  */
 final class ListingSearchFilters
 {
@@ -30,13 +33,12 @@ final class ListingSearchFilters
      */
     public static function sql(array $filters): array
     {
-        $sql = '';
-        $bindings = [];
-        foreach ($filters as $column => $value) {
-            $sql .= " AND {$column} = ?";
-            $bindings[] = $value;
-        }
+        return EqualityFilters::sql($filters);
+    }
 
-        return [$sql, $bindings];
+    /** The listings table with its tsvector column and its embedding collection (config/vector.php). */
+    public static function source(): SearchSource
+    {
+        return new SearchSource('listings', 'id', 'search_vector', 'listings');
     }
 }

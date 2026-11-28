@@ -7,9 +7,10 @@ use App\Modules\Listings\Console\RetrievalEvalCommand;
 use App\Modules\Listings\Console\SeedListingsCommand;
 use App\Modules\Listings\Console\VectorBenchmarkCommand;
 use App\Modules\Listings\Search\FullTextQuery;
-use App\Modules\Listings\Search\ListingHitLoader;
+use App\Modules\Listings\Search\ListingFullTextSearch;
 use App\Modules\Listings\Search\ListingHybridSearch;
-use App\Modules\Listings\Search\ListingQueryVector;
+use App\Shared\Embedding\QueryVector;
+use App\Shared\Search\PostgresRankedSearch;
 use App\Shared\VectorStore\VectorStore;
 use Illuminate\Contracts\Foundation\Application;
 use Illuminate\Support\ServiceProvider;
@@ -24,15 +25,18 @@ class ListingsServiceProvider extends ServiceProvider
             config()->string('search.fulltext.parser'),
         ));
 
-        $this->app->bind(ListingHybridSearch::class, fn (Application $app): ListingHybridSearch => new ListingHybridSearch(
-            $app->make('db.connection'),
-            $app->make(VectorStore::class),
-            $app->make(ListingQueryVector::class),
-            $app->make(FullTextQuery::class),
-            $app->make(ListingHitLoader::class),
-            config()->integer('search.hybrid.candidates'),
-            config()->integer('search.hybrid.rrf_k'),
-        ));
+        // The two searches over PostgreSQL share one configuration: the hybrid depth and constant come from
+        // config/search.php and the vector store is the bound one.
+        $this->app->when([ListingFullTextSearch::class, ListingHybridSearch::class])->needs(PostgresRankedSearch::class)->give(
+            fn (Application $app): PostgresRankedSearch => new PostgresRankedSearch(
+                $app->make('db.connection'),
+                $app->make(VectorStore::class),
+                $app->make(QueryVector::class),
+                $app->make(FullTextQuery::class),
+                config()->integer('search.hybrid.candidates'),
+                config()->integer('search.hybrid.rrf_k'),
+            ),
+        );
 
         $this->commands([SeedListingsCommand::class, EmbedListingsCommand::class, VectorBenchmarkCommand::class, RetrievalEvalCommand::class]);
     }
