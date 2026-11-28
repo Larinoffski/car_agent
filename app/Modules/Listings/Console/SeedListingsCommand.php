@@ -4,20 +4,20 @@ namespace App\Modules\Listings\Console;
 
 use App\Modules\Listings\Seeding\ListingSeeder;
 use Illuminate\Console\Command;
-use Illuminate\Console\ConfirmableTrait;
 
 class SeedListingsCommand extends Command
 {
-    use ConfirmableTrait;
+    // PostgreSQL allows 65535 bind parameters per statement; a listing row binds 14, so 4000 rows stay below it.
+    private const int MAX_CHUNK = 4000;
 
     protected $signature = 'listings:seed
         {--count=20000 : Number of listings}
         {--dealers=200 : Number of dealers}
         {--seed=1 : The same seed gives the same data}
         {--chunk=1000 : Rows per insert statement}
-        {--force : Run in production}';
+        {--force : Run outside local and testing}';
 
-    protected $description = 'Replace dealers, listings and leads with deterministic synthetic data';
+    protected $description = 'Delete leads, listings and dealers and replace them with deterministic synthetic data';
 
     public function handle(ListingSeeder $seeder): int
     {
@@ -25,13 +25,21 @@ class SeedListingsCommand extends Command
         $dealers = $this->intOption('dealers');
         $chunk = $this->intOption('chunk');
 
-        if ($count < 1 || $dealers < 1 || $chunk < 1) {
-            $this->error('--count, --dealers and --chunk must be integers of at least 1.');
+        if ($count < 1 || $dealers < 1) {
+            $this->error('--count and --dealers must be integers of at least 1.');
 
             return self::FAILURE;
         }
 
-        if (! $this->confirmToProceed()) {
+        if ($chunk < 1 || $chunk > self::MAX_CHUNK) {
+            $this->error('--chunk must be between 1 and '.self::MAX_CHUNK.'.');
+
+            return self::FAILURE;
+        }
+
+        if (! $this->option('force') && ! $this->laravel->environment(['local', 'testing'])) {
+            $this->error('This deletes all leads, listings and dealers; outside local and testing it needs --force.');
+
             return self::FAILURE;
         }
 
