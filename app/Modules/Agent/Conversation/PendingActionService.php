@@ -5,6 +5,7 @@ namespace App\Modules\Agent\Conversation;
 use App\Modules\Agent\Conversation\Models\Conversation;
 use App\Modules\Agent\Conversation\Models\ConversationMessage;
 use App\Modules\Agent\Conversation\Models\PendingAction;
+use App\Modules\Agent\Loop\SystemPrompt;
 use App\Modules\Agent\Tools\PendingActionProposal;
 use App\Modules\Leads\Enums\LeadStatus;
 use App\Modules\Leads\Models\Lead;
@@ -154,7 +155,7 @@ final class PendingActionService
             'turn_id' => null,
             'position' => $conversation->nextMessagePosition(),
             'role' => Role::User->value,
-            'content' => MessageCodec::encode(new Message(Role::User, [new TextBlock('[action outcome] '.$notice)])),
+            'content' => MessageCodec::encode(new Message(Role::User, [new TextBlock(SystemPrompt::OUTCOME_MARKER.' '.$notice)])),
         ]);
     }
 }
