@@ -32,10 +32,12 @@ paths:
       parameters:
         - name: make
           in: query
+          description: Must not contain a NUL byte and must be valid UTF-8.
           schema: { type: string, maxLength: 64 }
           example: Toyota
         - name: model
           in: query
+          description: Must not contain a NUL byte and must be valid UTF-8.
           schema: { type: string, maxLength: 64 }
           example: RAV4
         - name: year_min
@@ -79,8 +81,10 @@ paths:
             default: newest
         - name: cursor
           in: query
-          description: Opaque cursor taken from `meta.next_cursor` or `meta.prev_cursor` of a previous response.
-          schema: { type: string }
+          description: |
+            Opaque cursor taken from `meta.next_cursor` or `meta.prev_cursor` of a previous response. It is only
+            valid with the `sort` it came from; any other value is a 422.
+          schema: { type: string, maxLength: 2048 }
         - name: per_page
           in: query
           schema: { type: integer, minimum: 1, maximum: 100, default: 20 }
