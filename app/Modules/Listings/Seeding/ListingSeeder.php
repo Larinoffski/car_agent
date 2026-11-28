@@ -18,8 +18,8 @@ final class ListingSeeder
         $this->db->transaction(function () use ($generator, $count, $dealers, $chunk): void {
             // Restarting identities makes dealer ids 1..$dealers, which the listings refer to. The dealer documents
             // and their chunks refer to dealers too, and PostgreSQL truncates a referenced table only together
-            // with the tables that refer to it.
-            $this->db->statement('TRUNCATE TABLE leads, listings, document_chunks, dealer_documents, dealers RESTART IDENTITY');
+            // with the tables that refer to it. Pending actions refer to leads, and name listing ids that this replaces.
+            $this->db->statement('TRUNCATE TABLE pending_actions, leads, listings, document_chunks, dealer_documents, dealers RESTART IDENTITY');
 
             $this->insert('dealers', $generator->dealers($dealers), $chunk);
             $this->insert('listings', $generator->listings($count, $dealers), $chunk);

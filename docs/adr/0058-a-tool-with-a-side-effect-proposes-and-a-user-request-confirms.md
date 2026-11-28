@@ -1,0 +1,33 @@
+# 0058. A tool with a side effect proposes, and a request made by the user confirms
+
+## Status
+
+Accepted
+
+## Date
+
+2026-11-28
+
+## Context
+
+`create_dealer_lead` writes a record that a dealer will act on, from text the model produced. The model reads text written by users, dealers and document authors (ADR 0054), any of which can claim that "the user confirmed". A prompt that asks the model to wait for confirmation is a request, not a guarantee: whatever the model can be talked into must not be able to create a lead.
+
+## Decision
+
+- The tool never creates a lead. `execute` checks the input (schema, the listing exists and is `active`, the listing id was returned by a tool earlier in this conversation) and returns a `ToolResult` that carries a `PendingActionProposal` (type, payload, summary). The text the model receives says that nothing was sent and that the user must confirm; it does not repeat the contact details.
+- The `Tool` contract changed in two small ways: `ToolResult` has an optional `pendingAction`, and a tool that needs to know what the conversation showed to the model implements `SeesEvidence::withEvidence(PriorGrounding)`, which returns a copy that holds it. `ToolExecutor` gives such a tool the ids and citations of earlier turns and of earlier calls of the run. The loop does not know any tool by name.
+- The conversation service stores each proposal of a run as a row of `pending_actions`; a new proposal replaces the pending one (status `replaced`), and a partial unique index allows one `pending` row per conversation. A proposal expires after `agent.actions.expires_after_seconds` (900).
+- Confirmation is an HTTP call made by the user: `POST /api/v1/chat/{conversation_id}/actions/{action_id}/confirm` (and `.../decline`). The model has no tool for it and a chat message cannot trigger it. `PendingActionService::confirm` is the only code that creates a `Lead` (a test searches `app/` for any other), and does so in one transaction with marking the action `confirmed` and linking it (`pending_actions.lead_id`, unique). It locks the conversation row, so a repeated or concurrent confirm finds the action confirmed and returns it: one lead.
+- An action that is declined, replaced, expired or failed cannot be confirmed (409, or 410 for an expired one); an action of another conversation is 404. The listing is checked again at confirmation: a listing sold or deleted in the meantime gives 409 and the action is marked `failed`.
+- The outcome (confirmed, declined, expired, failed) is stored as a user-role message starting with `[action outcome]`, without contact details, after the messages of the turn that proposed it, so the next turn of the model sees it. The system prompt (version `agent-v2`) explains it.
+
+## Alternatives considered
+
+- Ask the model to confirm in text, then create the lead on its next call: the confirmation would be a model decision, which is exactly what must not decide.
+- A confirmation tool that the model calls when the user says yes: same problem; "yes" arrives as text the model interprets.
+- Create the lead as `draft` and promote it on confirmation: a lead would exist from an unconfirmed proposal, and everything that reads leads would have to remember to skip drafts.
+- Check the name of the tool inside the loop: it would make the loop know a tool; the contract extension serves any later tool with a side effect.
+
+## Consequences
+
+A prompt injection can at most make the model propose a request, which a person then sees in full and can decline; it cannot make one. The guarantee holds only as long as no other code creates leads and the confirm endpoint stays a person's call: when authentication arrives (ADR 0037), confirmation should also check that the caller owns the conversation. In the MVP the conversation id is the only credential, so whoever holds it can confirm. A confirmation waits for a turn that is running in the same conversation, because both take the row lock. The user sees the summary stored when the action was proposed, not a live view of the listing; the listing is checked again only at confirmation.

@@ -2,6 +2,7 @@
 
 namespace App\Modules\Agent\Tools;
 
+use App\Modules\Agent\Answer\PriorGrounding;
 use App\Shared\Llm\ToolUseBlock;
 use Psr\Log\LoggerInterface;
 use Throwable;
@@ -24,11 +25,12 @@ final readonly class ToolExecutor
 
     /**
      * @param  list<string>  $allowed  The tool names this run may use.
+     * @param  PriorGrounding  $evidence  What the conversation has shown to the model so far; given to a tool that implements SeesEvidence.
      */
-    public function execute(ToolUseBlock $use, array $allowed): ToolCall
+    public function execute(ToolUseBlock $use, array $allowed, PriorGrounding $evidence = new PriorGrounding): ToolCall
     {
         $started = hrtime(true);
-        $result = $this->run($use, $allowed);
+        $result = $this->run($use, $allowed, $evidence);
 
         return new ToolCall($use->id, $use->name, $use->input, $result, intdiv((int) (hrtime(true) - $started), 1_000_000));
     }
@@ -36,7 +38,7 @@ final readonly class ToolExecutor
     /**
      * @param  list<string>  $allowed
      */
-    private function run(ToolUseBlock $use, array $allowed): ToolResult
+    private function run(ToolUseBlock $use, array $allowed, PriorGrounding $evidence): ToolResult
     {
         $tool = in_array($use->name, $allowed, true) ? $this->registry->find($use->name) : null;
         if ($tool === null) {
@@ -54,7 +56,7 @@ final readonly class ToolExecutor
         }
 
         try {
-            return $tool->execute($use->input);
+            return ($tool instanceof SeesEvidence ? $tool->withEvidence($evidence) : $tool)->execute($use->input);
         } catch (Throwable $e) {
             $this->logger->error('A tool threw.', ['tool' => $use->name, 'exception' => $e]);
 

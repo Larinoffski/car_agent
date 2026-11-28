@@ -46,4 +46,12 @@ return [
         'rate_limit_per_minute' => (int) env('AGENT_CHAT_RATE_LIMIT_PER_MINUTE', 10),
     ],
 
+    /*
+    | Actions the model proposes and a person confirms (ADR 0058). A pending action that is not confirmed within
+    | 'expires_after_seconds' can no longer be.
+    */
+    'actions' => [
+        'expires_after_seconds' => (int) env('AGENT_ACTION_EXPIRES_AFTER_SECONDS', 900),
+    ],
+
 ];

@@ -20,6 +20,12 @@ final readonly class PriorGrounding
      */
     public function __construct(public array $listingIds = [], public array $citations = []) {}
 
+    /** What both this and `$other` showed to the model; ids are not repeated. */
+    public function with(self $other): self
+    {
+        return new self(array_values(array_unique([...$this->listingIds, ...$other->listingIds])), [...$this->citations, ...$other->citations]);
+    }
+
     /**
      * @param  list<ToolCall>  $calls  Tool calls of earlier runs, in any order; failed calls are skipped, as in a run.
      */
