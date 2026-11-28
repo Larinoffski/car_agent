@@ -7,7 +7,7 @@ use App\Modules\Listings\Models\Listing;
 final readonly class ListingSearchHit
 {
     /**
-     * @param  float  $score  Cosine similarity between the query and the listing, clamped to 0..1.
+     * @param  float  $score  Depends on the search mode: ts_rank (full-text), cosine similarity clamped to 0..1 (vector), Reciprocal Rank Fusion score (hybrid).
      */
     public function __construct(
         public Listing $listing,
