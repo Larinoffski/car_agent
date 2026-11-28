@@ -99,6 +99,17 @@ make rag-eval ARGS="--sweep=200:0,400:100,800:100"   # compare chunk sizes and o
 
 `q` is required (1 to 200 characters), `limit` defaults to 5 (at most 20), `topic` is `warranty`, `trade_in`, `financing`, `service` or `returns`, and `mode` is `hybrid` (default), `fulltext` or `vector`. Vector and hybrid need `VECTOR_STORE=pgvector` (500 otherwise; `mode=fulltext` works). `make seed` deletes the documents together with the dealers. The embedder is the fake, lexical one and the corpus is tiny and synthetic: how it works, the tables behind the chunk size, and what the numbers do not show are in [docs/rag.md](docs/rag.md).
 
+## Agent
+
+An agent loop answers a question by calling tools: `search_listings`, `get_listing`, `compare_listings` and `search_docs`. The model decides which; the loop validates every call against the tool's JSON Schema, allows only the tools of the run, runs them, and ends on the model's structured `final_answer` (listing ids, citations, follow-up questions) after checking in code that every id and citation came from a tool result of that run. Limits (8 model calls, a token budget, a timeout) end a run with a stop cause and a fallback answer. There is no endpoint and no stored conversation yet, and **no real model**: `LLM_PROVIDER=fake`, so the loop is exercised with scripted model turns.
+
+```sh
+make evals                                   # 18 cases on recorded model turns, real tools, real rows; a separate group, not part of make test
+make evals ARGS="--filter=step-limit"
+```
+
+The evals check the loop, the tools, the validation, the limits and the grounding. They say nothing about how well a model chooses tools or answers. The loop, the tool contract, the trust boundary for tool output and the evals: [docs/agent.md](docs/agent.md).
+
 Environments and secrets: [envs/README.md](envs/README.md). Architecture: [docs/architecture.md](docs/architecture.md). `make help` lists all targets.
 
 ## Project structure
@@ -110,6 +121,7 @@ TBD
 ```sh
 make test                          # all tests; the stack must be up
 make test ARGS="--filter=Health"   # tests matching a name
+make evals                         # the agent evals (a separate group; make test skips them)
 make smoke                         # GET /up through nginx must answer 200
 ```
 
