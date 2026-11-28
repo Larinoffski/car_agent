@@ -222,8 +222,8 @@ components:
           properties:
             first: { type: [string, "null"] }
             last: { type: [string, "null"] }
-            prev: { type: [string, "null"], description: URL of the previous page, null on the first page. }
-            next: { type: [string, "null"], description: URL of the next page, null on the last page. }
+            prev: { type: [string, "null"], description: "URL of the previous page; null on the first page." }
+            next: { type: [string, "null"], description: "URL of the next page; null on the last page." }
         meta:
           type: object
           required: [path, per_page, next_cursor, prev_cursor]
