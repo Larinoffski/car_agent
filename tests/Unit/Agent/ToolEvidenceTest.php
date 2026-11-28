@@ -67,6 +67,12 @@ it('merges the evidence of two sources, without repeating an id', function () {
     expect($merged->listingIds)->toBe([1, 2, 3]);
 });
 
+it('merges what the user wrote, in order', function () {
+    $merged = (new PriorGrounding(userTexts: ['first']))->with(new PriorGrounding([1], userTexts: ['second']));
+
+    expect($merged->userTexts)->toBe(['first', 'second'])->and($merged->listingIds)->toBe([1]);
+});
+
 it('carries a pending action on a result, and not on an error', function () {
     $proposal = new PendingActionProposal('create_dealer_lead', ['listing_id' => 5], 'Contact the dealer.');
 

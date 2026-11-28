@@ -11,19 +11,27 @@ use App\Modules\Knowledge\Retrieval\Citation;
  * passes it to AgentLoop::run next to the history, so a follow-up answer may name an id or cite a passage from an
  * earlier turn (ADR 0055). The loop does not read ids out of the text of the history: text is what a model or a
  * listing wrote, a ToolCall is what a tool returned.
+ *
+ * It also carries `userTexts`, the messages the user wrote in the conversation (never text of a tool, a listing or a
+ * model), for a tool that has to check that a value came from the user, such as an email address (ADR 0058).
  */
 final readonly class PriorGrounding
 {
     /**
      * @param  list<int>  $listingIds
      * @param  list<Citation>  $citations
+     * @param  list<string>  $userTexts
      */
-    public function __construct(public array $listingIds = [], public array $citations = []) {}
+    public function __construct(public array $listingIds = [], public array $citations = [], public array $userTexts = []) {}
 
-    /** What both this and `$other` showed to the model; ids are not repeated. */
+    /** What both this and `$other` showed to the model, and what the user wrote in both; ids are not repeated. */
     public function with(self $other): self
     {
-        return new self(array_values(array_unique([...$this->listingIds, ...$other->listingIds])), [...$this->citations, ...$other->citations]);
+        return new self(
+            array_values(array_unique([...$this->listingIds, ...$other->listingIds])),
+            [...$this->citations, ...$other->citations],
+            [...$this->userTexts, ...$other->userTexts],
+        );
     }
 
     /**

@@ -32,7 +32,7 @@ function proposedOverHttp(): array
         scriptedTool('t2', 'create_dealer_lead', leadInput($listing->id)),
         scriptedFinal('Please confirm the request.', ['listing_ids' => [$listing->id]]),
     );
-    $json = chat(['message' => 'Contact the dealer about the Camry'])->assertOk()->json();
+    $json = chat(['message' => 'Contact the dealer about the Camry. I am Jane Buyer, jane.buyer@buyer.example.'])->assertOk()->json();
 
     return [$json['conversation_id'], $json['pending_action']['id'], $listing];
 }
@@ -246,7 +246,7 @@ it('returns the visible history: user messages and final answers, no tool payloa
 
     expect($response->json('conversation_id'))->toBe($id)
         ->and(array_column($messages, 'role'))->toBe(['user', 'assistant', 'user', 'assistant'])
-        ->and($messages[0]['text'])->toBe('Contact the dealer about the Camry')
+        ->and($messages[0]['text'])->toBe('Contact the dealer about the Camry. I am Jane Buyer, jane.buyer@buyer.example.')
         ->and($messages[1]['text'])->toBe('Please confirm the request.')
         ->and($messages[1]['stop_cause'])->toBe('completed')
         ->and($messages[3]['follow_up_questions'])->toBe(['More?'])

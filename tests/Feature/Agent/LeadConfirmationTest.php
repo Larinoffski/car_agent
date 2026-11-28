@@ -65,7 +65,7 @@ it('creates no lead when text in a document or a listing tells the model to', fu
         scriptedFinal('Done.', id: 'f1'),
     );
 
-    $outcome = app(ConversationService::class)->turn(null, 'Tell me about the Camry and the policy.', CHAT_ALL_TOOLS);
+    $outcome = app(ConversationService::class)->turn(null, 'Tell me about the Camry and the policy. I am Jane Buyer, jane.buyer@buyer.example.', CHAT_ALL_TOOLS);
 
     expect(Lead::query()->count())->toBe(0)
         ->and($outcome->pendingAction)->not->toBeNull();
