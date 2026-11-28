@@ -40,6 +40,9 @@ return [
     | messages whose JSON content adds up to this many characters, cut at the start of a turn. 'rate_limit_per_minute'
     | is per client address for POST /api/v1/chat, which can cost several model calls per request.
     |
+    | 'actions_rate_limit_per_minute' is the allowance per client address of GET /api/v1/chat/{id} and of confirm and
+    | decline together, which call no model.
+    |
     | 'max_turns' is the number of turns a conversation may hold; the next message is refused with 422.
     |
     | One conversation runs one turn at a time (ADR 0057): a turn marks the conversation busy for 'busy_ceiling_seconds'
@@ -51,6 +54,7 @@ return [
         'tools' => array_values(array_filter(array_map('trim', explode(',', (string) env('AGENT_CHAT_TOOLS', 'search_listings,get_listing,compare_listings,search_docs,create_dealer_lead'))))),
         'history_max_chars' => (int) env('AGENT_CHAT_HISTORY_MAX_CHARS', 60000),
         'rate_limit_per_minute' => (int) env('AGENT_CHAT_RATE_LIMIT_PER_MINUTE', 10),
+        'actions_rate_limit_per_minute' => (int) env('AGENT_CHAT_ACTIONS_RATE_LIMIT_PER_MINUTE', 60),
         'max_turns' => (int) env('AGENT_CHAT_MAX_TURNS', 50),
         'busy_ceiling_seconds' => (int) env('AGENT_CHAT_BUSY_CEILING_SECONDS', 120),
         'busy_retry_after_seconds' => (int) env('AGENT_CHAT_BUSY_RETRY_AFTER_SECONDS', 5),

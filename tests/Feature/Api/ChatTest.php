@@ -186,6 +186,21 @@ it('limits the calls per client address with a limiter of its own', function () 
     $this->getJson('/api/v1/listings/search?q=car')->assertOk();
 });
 
+it('limits reading, confirming and declining per client address, apart from the chat', function () {
+    config(['agent.chat.actions_rate_limit_per_minute' => 3]);
+    [$id, $actionId] = proposedOverHttp();
+
+    $this->getJson("/api/v1/chat/{$id}")->assertOk();
+    $this->postJson("/api/v1/chat/{$id}/actions/{$actionId}/decline")->assertOk();
+    $this->postJson("/api/v1/chat/{$id}/actions/{$actionId}/confirm")->assertStatus(409);
+    $this->getJson("/api/v1/chat/{$id}")->assertStatus(429)->assertValidResponse(429)->assertHeader('Retry-After')->assertJsonStructure(['message']);
+    $this->postJson("/api/v1/chat/{$id}/actions/{$actionId}/confirm")->assertStatus(429);
+
+    $this->withServerVariables(['REMOTE_ADDR' => '203.0.113.9'])->getJson("/api/v1/chat/{$id}")->assertOk();
+    app(FakeLlmClient::class)->push(scriptedFinal('Still open.', id: 'f7'));
+    chat(['message' => 'The chat has its own allowance.'])->assertOk();
+});
+
 // Confirm and decline
 
 it('creates the lead when the user confirms, and answers the same again for a repeated call', function () {
