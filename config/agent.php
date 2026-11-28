@@ -1,0 +1,33 @@
+<?php
+
+return [
+
+    /*
+    | The agent loop (docs/agent.md, ADR 0053). The model name goes into every request to the LlmClient; the fake
+    | client ignores it. 'max_output_tokens' is the limit of one model call.
+    */
+    'model' => env('AGENT_MODEL', 'default'),
+    'max_output_tokens' => (int) env('AGENT_MAX_OUTPUT_TOKENS', 2048),
+
+    /*
+    | Hard limits of one run. Hitting one ends the run with a stop cause and a fallback answer, never an exception.
+    | 'max_steps' counts model calls. 'token_budget' is the sum of input and output tokens of all calls of the run
+    | (the input of every call repeats the earlier turns, so it grows with each step). 'timeout_seconds' is wall
+    | clock time, checked between model calls and tool calls: a single call that hangs is the client's timeout to cut.
+    */
+    'limits' => [
+        'max_steps' => (int) env('AGENT_MAX_STEPS', 8),
+        'token_budget' => (int) env('AGENT_TOKEN_BUDGET', 30000),
+        'timeout_seconds' => (float) env('AGENT_TIMEOUT_SECONDS', 60),
+    ],
+
+    /*
+    | What a tool result may hold (ToolOutput): one text from data is cut to 'max_field_chars' characters, the whole
+    | JSON to 'max_result_bytes' bytes (trailing list items are dropped first).
+    */
+    'tools' => [
+        'max_field_chars' => (int) env('AGENT_TOOL_MAX_FIELD_CHARS', 1500),
+        'max_result_bytes' => (int) env('AGENT_TOOL_MAX_RESULT_BYTES', 8000),
+    ],
+
+];
