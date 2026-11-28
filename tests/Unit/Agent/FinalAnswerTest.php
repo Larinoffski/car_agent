@@ -2,6 +2,7 @@
 
 use App\Modules\Agent\Answer\FinalAnswerSchema;
 use App\Modules\Agent\Answer\Grounding;
+use App\Modules\Agent\Answer\PriorGrounding;
 use App\Modules\Agent\Tools\InputValidator;
 use App\Modules\Agent\Tools\ToolCall;
 use App\Modules\Agent\Tools\ToolResult;
@@ -131,4 +132,33 @@ it('defaults the optional parts of the answer to empty', function () {
         ->and($result->answer->citations)->toBe([])
         ->and($result->answer->followUpQuestions)->toBe([])
         ->and($result->violations)->toBe([]);
+});
+
+// Grounding across the turns of a conversation
+
+it('builds the prior grounding from the successful tool calls only', function () {
+    $citation = groundingCitation(5, 2);
+
+    $prior = PriorGrounding::fromToolCalls([
+        groundingCall('search_listings', [1, 2]),
+        groundingCall('search_docs', [], [$citation]),
+        groundingCall('get_listing', [3], [], error: true),
+    ]);
+
+    expect($prior->listingIds)->toBe([1, 2])->and($prior->citations)->toBe([$citation]);
+});
+
+it('keeps an id and a citation that earlier turns returned, and still drops what no turn returned', function () {
+    $citation = groundingCitation(5, 2);
+    $prior = PriorGrounding::fromToolCalls([groundingCall('search_listings', [41, 42]), groundingCall('search_docs', [], [$citation])]);
+
+    $result = (new Grounding)->apply([
+        'answer' => 'x', 'listing_ids' => [42, 43, 7], 'citations' => [['document_id' => 5, 'chunk_position' => 2], ['document_id' => 6, 'chunk_position' => 0]],
+    ], [groundingCall('search_listings', [7])], $prior);
+
+    expect($result->answer->listingIds)->toBe([42, 7])
+        ->and($result->answer->citations)->toBe([$citation])
+        ->and($result->violations)->toHaveCount(2)
+        ->and($result->violations[0])->toContain('43')
+        ->and($result->violations[1])->toContain('document 6');
 });

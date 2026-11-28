@@ -5,6 +5,7 @@ namespace App\Modules\Agent\Loop;
 use App\Modules\Agent\Answer\FinalAnswer;
 use App\Modules\Agent\Answer\FinalAnswerSchema;
 use App\Modules\Agent\Answer\Grounding;
+use App\Modules\Agent\Answer\PriorGrounding;
 use App\Modules\Agent\Tools\InputValidator;
 use App\Modules\Agent\Tools\ToolExecutor;
 use App\Modules\Agent\Tools\ToolRegistry;
@@ -52,8 +53,9 @@ final readonly class AgentLoop
     /**
      * @param  list<Message>  $history  Earlier messages of the conversation, oldest first; may be empty.
      * @param  list<string>  $allowedTools  The registry tools this run may use; `final_answer` is always available.
+     * @param  PriorGrounding|null  $prior  The ids and citations that the tool calls behind `$history` returned. Without it, an id or citation of an earlier turn is stripped from the answer.
      */
-    public function run(string $userMessage, array $history, array $allowedTools): AgentResult
+    public function run(string $userMessage, array $history, array $allowedTools, ?PriorGrounding $prior = null): AgentResult
     {
         $allowedTools = array_values(array_unique($allowedTools));
         $tools = [...$this->registry->definitions($allowedTools), FinalAnswerSchema::definition()];
@@ -89,7 +91,7 @@ final readonly class AgentLoop
             $finalUse = $this->finalAnswerUse($uses);
             $finalErrors = $finalUse === null ? [] : $this->validator->errors(FinalAnswerSchema::schema(), $finalUse->input);
             if ($finalUse !== null && $finalErrors === []) {
-                return $this->answered($run, $finalUse, $uses);
+                return $this->answered($run, $finalUse, $uses, $prior);
             }
 
             // The limits are checked before every tool is run, not once per response: a slow tool must not let the
@@ -149,9 +151,9 @@ final readonly class AgentLoop
     }
 
     /** @param  list<ToolUseBlock>  $uses */
-    private function answered(RunState $run, ToolUseBlock $final, array $uses): AgentResult
+    private function answered(RunState $run, ToolUseBlock $final, array $uses, ?PriorGrounding $prior): AgentResult
     {
-        $grounded = $this->grounding->apply($final->input, $run->toolCalls);
+        $grounded = $this->grounding->apply($final->input, $run->toolCalls, $prior);
 
         // Every tool use of the response is answered, so the transcript can be sent again: the answer is recorded,
         // the other calls of the response are not run.
