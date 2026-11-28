@@ -5,7 +5,8 @@ namespace App\Modules\Agent\Answer;
 use App\Modules\Agent\Tools\ToolCall;
 
 /**
- * Checks the structured answer against what the tools returned in the run, in code, not by asking the model: a
+ * Checks the structured answer against what the tools returned in the run (and in the earlier runs of the
+ * conversation, when the caller passes them as PriorGrounding), in code, not by asking the model: a
  * listing id the answer names must have been in the result of a tool call that succeeded, and a citation must match
  * (document id and chunk position) a passage that `search_docs` returned. Whatever does not match is dropped and
  * recorded. A citation that stays is the one the tool returned, not the one the model wrote, so its offsets and
@@ -18,19 +19,17 @@ final class Grounding
     /**
      * @param  array<string, mixed>  $input  The input of `final_answer`, valid against FinalAnswerSchema.
      * @param  list<ToolCall>  $calls  The tool calls of the run.
+     * @param  PriorGrounding|null  $prior  What the earlier runs of the conversation returned; none by default.
      */
-    public function apply(array $input, array $calls): GroundingResult
+    public function apply(array $input, array $calls, ?PriorGrounding $prior = null): GroundingResult
     {
         $seenIds = [];
         $seenCitations = [];
-        foreach ($calls as $call) {
-            if ($call->result->isError) {
-                continue;
-            }
-            foreach ($call->result->listingIds as $id) {
+        foreach ([$prior ?? new PriorGrounding, PriorGrounding::fromToolCalls($calls)] as $evidence) {
+            foreach ($evidence->listingIds as $id) {
                 $seenIds[$id] = true;
             }
-            foreach ($call->result->citations as $citation) {
+            foreach ($evidence->citations as $citation) {
                 $seenCitations[self::key($citation->documentId, $citation->chunkPosition)] = $citation;
             }
         }
@@ -44,7 +43,7 @@ final class Grounding
             if (isset($seenIds[$id])) {
                 $ids[] = $id;
             } else {
-                $violations[] = "listing_id {$id} was not returned by any tool in this run.";
+                $violations[] = "listing_id {$id} was not returned by any tool in this conversation.";
             }
         }
 
@@ -55,7 +54,7 @@ final class Grounding
             }
             $match = $seenCitations[self::key($claimed['document_id'], $claimed['chunk_position'])] ?? null;
             if ($match === null) {
-                $violations[] = "citation of document {$claimed['document_id']} chunk {$claimed['chunk_position']} matches no passage returned by search_docs in this run.";
+                $violations[] = "citation of document {$claimed['document_id']} chunk {$claimed['chunk_position']} matches no passage returned by search_docs in this conversation.";
             } elseif (! in_array($match, $citations, true)) {
                 $citations[] = $match;
             }

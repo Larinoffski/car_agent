@@ -2,11 +2,13 @@
 
 use App\Modules\Agent\Answer\FinalAnswerSchema;
 use App\Modules\Agent\Answer\Grounding;
+use App\Modules\Agent\Answer\PriorGrounding;
 use App\Modules\Agent\Loop\AgentLoop;
 use App\Modules\Agent\Loop\AgentSettings;
 use App\Modules\Agent\Loop\StopCause;
 use App\Modules\Agent\Loop\SystemPrompt;
 use App\Modules\Agent\Tools\InputValidator;
+use App\Modules\Agent\Tools\ToolCall;
 use App\Modules\Agent\Tools\ToolExecutor;
 use App\Modules\Agent\Tools\ToolRegistry;
 use App\Modules\Agent\Tools\ToolResult;
@@ -309,6 +311,38 @@ it('ends on final_answer without running the other tool uses of that response, a
         ->and($answered[0]->isError)->toBeTrue()
         ->and($answered[1]->isError)->toBeFalse()
         ->and($result->toolCalls)->toBe([]);
+});
+
+// Conversations: grounding across runs
+
+/** The messages of an earlier run of the conversation: the question, the tool use, its result and the answer. */
+function earlierRun(): array
+{
+    return [
+        new Message(Role::User, [new TextBlock('find me a camry')]),
+        new Message(Role::Assistant, [useTool('old1', 'stub', ['n' => 1])]),
+        new Message(Role::User, [new ToolResultBlock('old1', '{"results":[{"id":42}]}')]),
+        new Message(Role::Assistant, [new TextBlock('Listing 42 looks good.')]),
+    ];
+}
+
+it('keeps an id that an earlier run returned when the caller passes the prior grounding', function () {
+    $prior = PriorGrounding::fromToolCalls([new ToolCall('old1', 'stub', ['n' => 1], ToolResult::ok('{}', [42]), 1)]);
+    $llm = (new FakeLlmClient)->push(answerTurn(['answer' => 'Listing 42 it is.', 'listing_ids' => [42, 999]]));
+
+    $result = loopFor($llm, [new StubTool])->run('tell me more about it', earlierRun(), ['stub'], $prior);
+
+    expect($result->answer->listingIds)->toBe([42])
+        ->and($result->groundingViolations)->toHaveCount(1)
+        ->and($result->groundingViolations[0])->toContain('999');
+});
+
+it('strips an id of the history when no prior grounding is passed', function () {
+    $llm = (new FakeLlmClient)->push(answerTurn(['answer' => 'Listing 42 it is.', 'listing_ids' => [42]]));
+
+    $result = loopFor($llm, [new StubTool])->run('tell me more about it', earlierRun(), ['stub']);
+
+    expect($result->answer->listingIds)->toBe([])->and($result->groundingViolations)->toHaveCount(1);
 });
 
 // Limits
