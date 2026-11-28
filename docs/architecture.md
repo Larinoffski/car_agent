@@ -90,20 +90,27 @@ Domain code lives in `app/Modules/<Module>` (ADR 0036); `app/Shared` holds the s
 | Module | Contents |
 |---|---|
 | `Listings` | Models `Dealer` and `Listing`, enums (`BodyType`, `Transmission`, `FuelType`, `ListingStatus`, `ListingSort`), `Http` (`ListingController`, `ListingSearchController`, `ListingIndexRequest`, `ListingSearchRequest`, `ListingResource`, `ListingSearchHitResource`, `DealerResource`), `Seeding` (catalogue, generator, seeder), the `listings:seed`, `listings:embed` and `listings:vector-benchmark` commands, `Embedding` (`ListingEmbeddingText`, `EmbeddingBatchResult`), `Jobs` (`EmbedListings`), `Search` (`ListingSearch`, the entry point; `ListingFullTextSearch`, `ListingVectorSearch`, `ListingHybridSearch`, `FullTextQuery`, `ListingSearchFilters`, `ListingHitLoader`, `ListingSearchHit`), `Retrieval` (golden set, relevance rules, `RetrievalMetrics`), the `listings:retrieval-eval` command, `ListingsServiceProvider`. |
+| `Knowledge` | Models `DealerDocument` and `DocumentChunk`, enums `DocumentTopic` and `RetrievalMode`, `Chunking` (`Chunker`, `Chunk`), `Indexing` (`DocumentIndexer`, `IndexResult`), `Retrieval` (`Retriever`, `Passage`, `Citation`; the golden set, `RelevantPassages`, `RetrievalEvaluation`, `ChanceBaseline`), `Seeding` (`DocumentGenerator`, `PolicyTexts`, `DocumentSeeder`), `Http` (`KnowledgeSearchController`, `KnowledgeSearchRequest`, `PassageResource`), the `knowledge:seed`, `knowledge:index` and `knowledge:retrieval-eval` commands, `KnowledgeServiceProvider`. It refers to the `Dealer` model of `Listings` and to nothing else of it. |
 | `Leads` | Model `Lead` and enum `LeadStatus`; the table only, no endpoints yet. |
 
-Migrations are in `database/migrations`, factories in `database/factories` (`DealerFactory`, `ListingFactory`, `LeadFactory`).
+`app/Shared` also holds what more than one module needs (ADR 0051): `Embedding` (`Embedder`, `FakeEmbedder`, `EmbeddingHash`, `BatchEmbedding`, `QueryVector`), `Search` (`PostgresRankedSearch` with `SearchSource`, `FullTextQuery`, `EqualityFilters`), `Retrieval\RetrievalMetrics`, `Http\RejectsUnsafeText`.
+
+Migrations are in `database/migrations`, factories in `database/factories` (`DealerFactory`, `ListingFactory`, `LeadFactory`, `DealerDocumentFactory`).
 
 ## Data model
 
 ```
 dealers 1 ──< listings 1 ──< leads
+   │
+   └──< dealer_documents 1 ──< document_chunks
 ```
 
 | Table | Columns |
 |---|---|
 | `dealers` | `id`, `name`, `city`, `province` (`char(2)`), `phone`, `email`, timestamps |
 | `listings` | `id`, `dealer_id` (FK, indexed), `make`, `model`, `year` (`smallint`), `mileage_km` (`integer`, `>= 0`), `price_cents` (`bigint`, `>= 0`, ADR 0040), `body_type`, `transmission`, `fuel_type`, `title`, `description` (`text`), `status` (`active` default, `sold`), `embedding` (`vector(256)`, nullable), `embedding_model`, `embedding_hash` (`char(64)`), `embedded_at` (all nullable), `search_vector` (`tsvector`, generated and stored, ADR 0046), timestamps |
+| `dealer_documents` | `id`, `dealer_id` (FK, indexed), `topic` (`warranty`, `trade_in`, `financing`, `service`, `returns`), `title`, `body` (`text`), `content_hash` (`char(64)`, SHA-256 of the body the chunks were cut from) and `chunked_with` (`size:overlap`), both null until indexed, timestamps |
+| `document_chunks` | `id`, `document_id` (FK, cascade, unique with `position`), `position`, `content` (`text`), `start_offset` and `end_offset` (characters into the body, `end` exclusive), `embedding` (`vector(256)`, nullable), `embedding_model`, `embedding_hash` (`char(64)`), `embedded_at` (nullable), `search_vector` (`tsvector`, generated and stored from `content`); HNSW index `document_chunks_embedding_hnsw` and GIN index `document_chunks_search_vector_gin` (ADR 0048) |
 | `leads` | `id`, `listing_id` (FK, indexed), `contact_name`, `email`, `phone` (nullable), `message` (nullable), `status` (`new` default, `sent`), timestamps |
 
 Enum columns are `varchar` with a check constraint listing the allowed values; the models cast them to backed PHP enums. Foreign keys cascade on delete. Indexes on `listings`: the primary key, `dealer_id`, `(created_at, id)` and `(price_cents, id)` for the cursor orderings (ADR 0039), the HNSW index `listings_embedding_hnsw` on `embedding` (`vector_cosine_ops`, `m` 16, `ef_construction` 64; ADR 0044) and the GIN index `listings_search_vector_gin` on `search_vector`. `search_vector` is generated from the title (weight A), make and model (B) and description (C) with the text search configuration `search.fulltext.config` (`english`, `config/search.php`). The filter columns (`make`, `model`, `year`, `status`, `body_type`, `transmission`, `fuel_type`, `mileage_km`) are not indexed yet; a later stage adds indexes for them and measures the queries with `EXPLAIN`.
@@ -118,11 +125,13 @@ The contract is `openapi/openapi.yaml`; it changes before the code does (ADR 002
 | `api.v1.listings.show` | `GET /api/v1/listings/{id}` | One listing with its dealer; sold listings included; 404 as JSON for an unknown id. |
 | `api.v1.listings.search` | `GET /api/v1/listings/search` | Text search: `q` (required, 1 to 200 characters), `mode` = `hybrid` (default), `fulltext` or `vector`, `limit` (default 10, 1 to 50), filters `make`, `model`, `body_type`, `transmission`, `fuel_type`, `dealer_id`. Active listings, best first, each with its dealer and a `score` whose meaning depends on the mode (text rank, cosine similarity 0 to 1, or Reciprocal Rank Fusion score); the response has `meta.mode`. No pagination. A `q` without letters or digits gives an empty list. `hybrid` is computed in PostgreSQL and answers 500 under another `VECTOR_STORE` than `pgvector`. Validated by `ListingSearchRequest`. |
 
+| `api.v1.knowledge.search` | `GET /api/v1/knowledge/search` | Passages of dealer documents that match a question, each with its citation: `q` (required, 1 to 200 characters), `mode` = `hybrid` (default), `fulltext` or `vector`, `limit` (default 5, 1 to 20), `dealer_id`, `topic`. Best first, with a `score` per mode as for listings; `meta.mode`. No pagination. Rate limited per address like listing search, counted apart (limiter `knowledge-search`). Vector and hybrid answer 500 under another `VECTOR_STORE` than `pgvector`. Validated by `KnowledgeSearchRequest`. |
+
 Feature tests in `tests/Feature/Api` check every response against the contract (ADR 0041).
 
 ## Synthetic data
 
-`make seed` (`php artisan listings:seed`) replaces dealers, listings and leads with deterministic synthetic data (ADR 0042): options `--count` (default 20000), `--dealers` (200), `--seed` (1), `--chunk` (1000, at most 4000), `--force` (required outside local and testing).
+`make seed` (`php artisan listings:seed`) replaces dealers, listings and leads with deterministic synthetic data (ADR 0042): options `--count` (default 20000), `--dealers` (200), `--seed` (1), `--chunk` (1000, at most 4000), `--force` (required outside local and testing). The dealer documents and their chunks refer to dealers, so it deletes them as well. `make seed-docs` writes the documents afterwards.
 
 ## Embeddings and vector search
 
@@ -131,6 +140,10 @@ Feature tests in `tests/Feature/Api` check every response against the contract (
 ## Full-text and hybrid search
 
 `ListingFullTextSearch` ranks active listings by `ts_rank` over `listings.search_vector` (the parser is `search.fulltext.parser`: `websearch` by default, `or` as an evaluation alternative), with the same equality filters and the id as the tie-break (ADR 0046). `ListingHybridSearch` runs one SQL statement that takes the top `search.hybrid.candidates` (100) of a full-text list and of a vector list, both filtered, and fuses them with Reciprocal Rank Fusion with `search.hybrid.rrf_k` (60); a query with no full-text terms or a zero embedding is answered from the other list (ADR 0045). `ListingSearch::search($mode, $query, $limit, $filters)` is the entry point for the endpoint and later for the agent tools. Quality of the three modes, measured on a golden set, and the reasoning behind the parameters: [retrieval-eval.md](retrieval-eval.md) (ADR 0047); `make retrieval-eval` repeats it.
+
+## Retrieval over dealer documents
+
+`make seed-docs` (`php artisan knowledge:seed`) replaces the dealer documents with synthetic ones for a seeded subset of the dealers (12 dealers, 54 documents; `--dealers`, `--seed`, `--force`). `make index-docs` (`knowledge:index`) cuts each document with `Chunker` (sentence boundaries, `knowledge.chunking.size` 400 and `overlap` 100 characters, ADR 0049) and embeds the chunks; it cuts a document again only when its body hash or the chunking parameters changed, replaces the chunks of a changed document in one transaction, and embeds only chunks for which no stored vector has the same text and model (ADR 0048). `Retriever::retrieve($question, $limit, $dealerId, $topic, $mode)` ranks chunks with `PostgresRankedSearch` (full-text, vector or hybrid with RRF, parser `or`, k 10, 50 candidates, `config/knowledge.php`; ADR 0052), reduces overlapping chunks of one document to the best ranked one (ADR 0050) and returns `Passage`s with a `Citation` (document, dealer, topic, chunk position, character offsets). `make rag-eval` (`knowledge:retrieval-eval`) measures it on a golden set of 44 questions and compares chunk sizes. Pipeline, tables and the limits of the numbers: [rag.md](rag.md).
 
 ## Swap points
 
@@ -146,7 +159,7 @@ ADR 0022 lists them; one environment variable selects each implementation, code 
 | LLM | `LLM_PROVIDER` | `fake` | `anthropic`, `openai` (stubs) | `App\Shared\Llm\LlmClient`, `config/llm.php` |
 | Domain events | `EVENT_BUS_DRIVER` | `log` | `rabbitmq` (profile `rabbitmq`) | `App\Shared\Events\EventBus`, `config/eventbus.php` |
 
-Hybrid search is the exception to the vector store swap point: it reads the pgvector column in its own SQL and refuses to run under another `VECTOR_STORE` (ADR 0045); full-text search over listings is PostgreSQL, not Scout (ADR 0046).
+Hybrid search is the exception to the vector store swap point: it reads the pgvector column in its own SQL and refuses to run under another `VECTOR_STORE` (ADR 0045; the vector and hybrid retrieval over document chunks too, ADR 0051); full-text search over listings is PostgreSQL, not Scout (ADR 0046).
 
 A driver is switched by setting its variable in the committed `envs/<env>.env` (non-secret configuration, ADR 0010); the secrets file holds only secrets.
 
