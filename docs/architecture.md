@@ -89,7 +89,7 @@ Domain code lives in `app/Modules/<Module>` (ADR 0036); `app/Shared` holds the s
 
 | Module | Contents |
 |---|---|
-| `Listings` | Models `Dealer` and `Listing`, enums (`BodyType`, `Transmission`, `FuelType`, `ListingStatus`, `ListingSort`), `Http` (`ListingController`, `ListingIndexRequest`, `ListingResource`, `DealerResource`), `Seeding` (catalogue, generator, seeder), the `listings:seed` command, `ListingsServiceProvider`. |
+| `Listings` | Models `Dealer` and `Listing`, enums (`BodyType`, `Transmission`, `FuelType`, `ListingStatus`, `ListingSort`), `Http` (`ListingController`, `ListingSearchController`, `ListingIndexRequest`, `ListingSearchRequest`, `ListingResource`, `ListingSearchHitResource`, `DealerResource`), `Seeding` (catalogue, generator, seeder), the `listings:seed`, `listings:embed` and `listings:vector-benchmark` commands, `Embedding` (`ListingEmbeddingText`, `EmbeddingBatchResult`), `Jobs` (`EmbedListings`), `Search` (`ListingVectorSearch`, `ListingSearchHit`), `ListingsServiceProvider`. |
 | `Leads` | Model `Lead` and enum `LeadStatus`; the table only, no endpoints yet. |
 
 Migrations are in `database/migrations`, factories in `database/factories` (`DealerFactory`, `ListingFactory`, `LeadFactory`).
@@ -103,10 +103,10 @@ dealers 1 ──< listings 1 ──< leads
 | Table | Columns |
 |---|---|
 | `dealers` | `id`, `name`, `city`, `province` (`char(2)`), `phone`, `email`, timestamps |
-| `listings` | `id`, `dealer_id` (FK, indexed), `make`, `model`, `year` (`smallint`), `mileage_km` (`integer`, `>= 0`), `price_cents` (`bigint`, `>= 0`, ADR 0040), `body_type`, `transmission`, `fuel_type`, `title`, `description` (`text`), `status` (`active` default, `sold`), timestamps |
+| `listings` | `id`, `dealer_id` (FK, indexed), `make`, `model`, `year` (`smallint`), `mileage_km` (`integer`, `>= 0`), `price_cents` (`bigint`, `>= 0`, ADR 0040), `body_type`, `transmission`, `fuel_type`, `title`, `description` (`text`), `status` (`active` default, `sold`), `embedding` (`vector(256)`, nullable), `embedding_model`, `embedding_hash` (`char(64)`), `embedded_at` (all nullable), timestamps |
 | `leads` | `id`, `listing_id` (FK, indexed), `contact_name`, `email`, `phone` (nullable), `message` (nullable), `status` (`new` default, `sent`), timestamps |
 
-Enum columns are `varchar` with a check constraint listing the allowed values; the models cast them to backed PHP enums. Foreign keys cascade on delete. Indexes on `listings`: the primary key, `dealer_id`, and `(created_at, id)` and `(price_cents, id)` for the cursor orderings (ADR 0039). The filter columns (`make`, `model`, `year`, `status`, `body_type`, `transmission`, `fuel_type`, `mileage_km`) are not indexed yet; a later stage adds indexes for them and measures the queries with `EXPLAIN`.
+Enum columns are `varchar` with a check constraint listing the allowed values; the models cast them to backed PHP enums. Foreign keys cascade on delete. Indexes on `listings`: the primary key, `dealer_id`, `(created_at, id)` and `(price_cents, id)` for the cursor orderings (ADR 0039), and the HNSW index `listings_embedding_hnsw` on `embedding` (`vector_cosine_ops`, `m` 16, `ef_construction` 64; ADR 0044). The filter columns (`make`, `model`, `year`, `status`, `body_type`, `transmission`, `fuel_type`, `mileage_km`) are not indexed yet; a later stage adds indexes for them and measures the queries with `EXPLAIN`.
 
 ## API
 
@@ -116,12 +116,17 @@ The contract is `openapi/openapi.yaml`; it changes before the code does (ADR 002
 |---|---|---|
 | `api.v1.listings.index` | `GET /api/v1/listings` | Active listings only. Filters `make`, `model`, `year_min`, `year_max`, `price_min`, `price_max` (cents), `mileage_max`, `body_type`, `transmission`, `fuel_type`, `dealer_id`; `sort` = `newest` (default), `price_asc`, `price_desc`; cursor pagination with `cursor` and `per_page` (default 20, 1 to 100), ADR 0039. Validated by `ListingIndexRequest` (422 with field errors). The dealer is embedded and loaded with one extra query, whatever the page size. |
 | `api.v1.listings.show` | `GET /api/v1/listings/{id}` | One listing with its dealer; sold listings included; 404 as JSON for an unknown id. |
+| `api.v1.listings.search` | `GET /api/v1/listings/search` | Vector search: `q` (required, 1 to 200 characters), `limit` (default 10, 1 to 50), filters `make`, `model`, `body_type`, `transmission`, `fuel_type`, `dealer_id`. Active, embedded listings, closest first, each with its dealer and a `score` (cosine similarity, 0 to 1); no pagination. A `q` without letters or digits gives an empty list. Validated by `ListingSearchRequest`. |
 
 Feature tests in `tests/Feature/Api` check every response against the contract (ADR 0041).
 
 ## Synthetic data
 
 `make seed` (`php artisan listings:seed`) replaces dealers, listings and leads with deterministic synthetic data (ADR 0042): options `--count` (default 20000), `--dealers` (200), `--seed` (1), `--chunk` (1000, at most 4000), `--force` (required outside local and testing).
+
+## Embeddings and vector search
+
+`make embed ARGS="--sync"` (`php artisan listings:embed`) embeds listings in batches through the job `EmbedListings`, which skips a listing whose stored `embedding_hash` (SHA-256 over the embedder's model string and the listing text) is still current; `--all` re-embeds everything. There is no observer: embedding is a backfill (ADR 0043). `PgvectorStore::nearest` applies `hnsw.ef_search` and `hnsw.iterative_scan` from `config/vector.php` to every query, transaction-locally (ADR 0044). How it works, the measurements and how to repeat them: [vector-search.md](vector-search.md).
 
 ## Swap points
 
