@@ -2,6 +2,7 @@
 
 namespace App\Modules\Agent\Tools;
 
+use App\Modules\Agent\Answer\FinalAnswerSchema;
 use App\Shared\Llm\ToolDefinition;
 use InvalidArgumentException;
 
@@ -16,11 +17,16 @@ final readonly class ToolRegistry
 
     /**
      * @param  list<Tool>  $tools
+     *
+     * @throws InvalidArgumentException When two tools share a name, or one is named like the terminal tool `final_answer`, which the loop answers itself and never passes to a tool.
      */
     public function __construct(array $tools)
     {
         $byName = [];
         foreach ($tools as $tool) {
+            if ($tool->name() === FinalAnswerSchema::TOOL_NAME) {
+                throw new InvalidArgumentException('The tool name ['.FinalAnswerSchema::TOOL_NAME.'] is reserved for the final answer.');
+            }
             if (isset($byName[$tool->name()])) {
                 throw new InvalidArgumentException("Two tools are named [{$tool->name()}].");
             }

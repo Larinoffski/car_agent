@@ -33,6 +33,10 @@ it('refuses two tools with one name', function () {
     new ToolRegistry([new StubTool('a'), new StubTool('a')]);
 })->throws(InvalidArgumentException::class, 'a');
 
+it('refuses a tool named like the terminal tool, which the loop would intercept and never run', function () {
+    new ToolRegistry([new StubTool('final_answer')]);
+})->throws(InvalidArgumentException::class, 'final_answer');
+
 it('executes an allowed tool with valid input and records the call', function () {
     $tool = new StubTool('stub');
     [$executor] = executorFor($tool);

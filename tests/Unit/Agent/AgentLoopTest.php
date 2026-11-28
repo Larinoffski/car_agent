@@ -88,6 +88,14 @@ it('sends the system prompt, the history, the user message and the definitions o
         ->and($request->messages[2]->content[0])->toEqual(new TextBlock('hello'));
 });
 
+it('shows each tool once even when the allow-list names it twice', function () {
+    $llm = (new FakeLlmClient)->push(textTurn('Hi.'));
+
+    loopFor($llm, [new StubTool('alpha'), new StubTool('beta')])->run('hello', [], ['alpha', 'beta', 'alpha']);
+
+    expect(array_map(fn ($t): string => $t->name, $llm->requests()[0]->tools))->toBe(['alpha', 'beta', 'final_answer']);
+});
+
 it('puts nothing of the user message into the system prompt', function () {
     $llm = (new FakeLlmClient)->push(textTurn('Hi.'));
 
