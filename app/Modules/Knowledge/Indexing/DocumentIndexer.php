@@ -16,7 +16,8 @@ use Illuminate\Support\Facades\Log;
  * - A document is cut again only when the SHA-256 of its body or the chunker's "size:overlap" differs from what
  *   it recorded when its chunks were written. The chunks of a changed document are replaced in one transaction
  *   (delete, insert, record), so a reader sees the old chunks or the new ones, never a mix.
- * - A chunk is embedded only when no stored vector has the same text and model: the new chunk of a changed
+ * - A chunk is embedded only when no stored vector has the same text and model (a text that embeds to nothing is
+ *   recorded by its hash with no vector, so it counts as embedded): the new chunk of a changed
  *   document takes the vector of an old chunk with the same text, and a changed model re-embeds every chunk
  *   without cutting the document again.
  *
@@ -101,7 +102,7 @@ final class DocumentIndexer
 
         /** @var IndexResult $result */
         $result = $this->db->transaction(function () use ($documentId, $bodyHash, $model, $existing, $stale, $embedded): IndexResult {
-            if (! $this->lockedUnchanged($documentId, $bodyHash)) {
+            if ($this->lockedBodyHash($documentId) !== $bodyHash) {
                 return new IndexResult(documentsSkipped: 1);
             }
 
@@ -118,11 +119,19 @@ final class DocumentIndexer
                 $written++;
             }
 
+            $empty = 0;
+            foreach ($embedded['empty'] as $id) {
+                if (($stillThere[$id] ?? null) === $stale[$id]) {
+                    $this->storeWithoutVector($id, $model, $stale[$id]);
+                    $empty++;
+                }
+            }
+
             return new IndexResult(
                 documentsRefreshed: 1,
                 chunksEmbedded: $written,
                 chunksUnchanged: count($existing) - count($stale),
-                chunksEmpty: count($embedded['empty']),
+                chunksEmpty: $empty,
             );
         });
 
@@ -148,9 +157,15 @@ final class DocumentIndexer
         $embedded = BatchEmbedding::embed($this->embedder, $toEmbed);
 
         /** @var IndexResult $result */
-        $result = $this->db->transaction(function () use ($documentId, $bodyHash, $model, $chunks, $hashes, $reusable, $embedded): IndexResult {
-            if (! $this->lockedUnchanged($documentId, $bodyHash)) {
+        $result = $this->db->transaction(function () use ($documentId, $bodyHash, $model, $chunks, $hashes, $reusable, $embedded, $force): IndexResult {
+            $locked = $this->lockDocument($documentId);
+            if ($locked === null || hash('sha256', $locked->body) !== $bodyHash) {
                 return new IndexResult(documentsSkipped: 1);
+            }
+
+            // Another run cut this body the same way after it was read here: its chunks are current.
+            if (! $force && $locked->content_hash === $bodyHash && $locked->chunked_with === $this->chunker->signature()) {
+                return new IndexResult(documentsUnchanged: 1, chunksUnchanged: $this->db->table('document_chunks')->where('document_id', $documentId)->count());
             }
 
             $this->db->table('document_chunks')->where('document_id', $documentId)->delete();
@@ -169,6 +184,8 @@ final class DocumentIndexer
                 } elseif (isset($embedded['vectors'][$chunk->position])) {
                     $this->store($id, $embedded['vectors'][$chunk->position], $model, $chunk->content);
                     $new++;
+                } else {
+                    $this->storeWithoutVector($id, $model, $chunk->content);
                 }
             }
 
@@ -184,15 +201,24 @@ final class DocumentIndexer
     }
 
     /**
-     * Locks the document and tells whether its body still hashes to what was read; false also when the row is gone
-     * or another worker holds it.
+     * Locks the document; null when the row is gone or another worker holds it.
+     *
+     * @return object{body: string, content_hash: string|null, chunked_with: string|null}|null
      */
-    private function lockedUnchanged(int $documentId, string $bodyHash): bool
+    private function lockDocument(int $documentId): ?object
     {
-        $locked = $this->db->selectOne('SELECT body FROM dealer_documents WHERE id = ? FOR UPDATE SKIP LOCKED', [$documentId]);
+        /** @var object{body: string, content_hash: string|null, chunked_with: string|null}|null $locked */
+        $locked = $this->db->selectOne('SELECT body, content_hash, chunked_with FROM dealer_documents WHERE id = ? FOR UPDATE SKIP LOCKED', [$documentId]);
 
-        /** @var object{body: string}|null $locked */
-        return $locked !== null && hash('sha256', $locked->body) === $bodyHash;
+        return $locked;
+    }
+
+    /** The hash of the locked document's body, to compare with what was read; null as in lockDocument(). */
+    private function lockedBodyHash(int $documentId): ?string
+    {
+        $locked = $this->lockDocument($documentId);
+
+        return $locked === null ? null : hash('sha256', $locked->body);
     }
 
     /**
@@ -221,6 +247,19 @@ final class DocumentIndexer
         }
 
         return $vectors;
+    }
+
+    /**
+     * Records that the text was embedded and has no vector (all zeros, which the store rejects), so the next run
+     * finds it current instead of asking the embedder again.
+     */
+    private function storeWithoutVector(int $chunkId, string $model, string $content): void
+    {
+        $this->db->table('document_chunks')->where('id', $chunkId)->update([
+            'embedding_model' => $model,
+            'embedding_hash' => EmbeddingHash::of($model, $content),
+            'embedded_at' => now(),
+        ]);
     }
 
     /**
