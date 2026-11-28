@@ -11,6 +11,7 @@ use App\Modules\Agent\Loop\AgentLoop;
 use App\Modules\Agent\Loop\AgentResult;
 use Illuminate\Support\Facades\DB;
 use Illuminate\Support\Str;
+use Illuminate\Validation\ValidationException;
 use Throwable;
 
 /**
@@ -33,6 +34,7 @@ final readonly class ConversationService
      * @param  list<string>  $allowedTools
      *
      * @throws ConversationNotFound When the id is given and names no conversation.
+     * @throws ValidationException When the conversation already holds `agent.chat.max_turns` turns.
      * @throws ConversationBusy When a turn of the conversation is running, or this one was taken over before it finished.
      */
     public function turn(?string $conversationId, string $message, array $allowedTools): TurnOutcome
@@ -43,6 +45,10 @@ final readonly class ConversationService
                 : Conversation::lockedByPublicId($conversationId);
             if ($conversation->isBusy()) {
                 throw ConversationBusy::running();
+            }
+            // Every turn sends the stored history to the model and reads all tool calls, so a conversation is bounded.
+            if ($conversation->turns()->count() >= config()->integer('agent.chat.max_turns')) {
+                throw ValidationException::withMessages(['conversation_id' => 'This conversation has reached its maximum number of turns. Start a new conversation.']);
             }
             $token = $conversation->markBusy();
 

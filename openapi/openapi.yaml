@@ -332,7 +332,8 @@ paths:
         confirmation or decline for it is not queued: it is answered at once with
         409 and a `Retry-After` header, and the client sends it again. If a turn is still marked as running after the
         server's time ceiling and another request took the conversation over, the first one is not stored and also
-        answers 409.
+        answers 409. A conversation holds at most 50 turns (`agent.chat.max_turns`), because every turn sends the stored
+        history to the model: the next message answers 422 and the client starts a new conversation.
       operationId: sendChatMessage
       tags: [Chat]
       requestBody:
@@ -357,7 +358,8 @@ paths:
           description: |
             The message is missing, empty, longer than 2000 characters, not valid text (a NUL byte), or starts with
             `[action outcome]`, which is reserved for the notices the application writes into a conversation (letter case
-            and leading white space do not matter).
+            and leading white space do not matter). Also: the conversation already holds the maximum number of turns
+            (50 by default), reported as an error of `conversation_id`; start a new conversation.
           content:
             application/json:
               schema: { $ref: "#/components/schemas/ValidationError" }
