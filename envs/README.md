@@ -58,6 +58,12 @@ There is no `.env` in the application root.
    The template lists them commented out: an empty value would override the mock with an empty one.
 4. `make build`, `make composer CMD=install`, `make up`
 
+## Where a variable goes
+
+- Non-secret configuration, including the driver switches of ADR 0022 (`EVENT_BUS_DRIVER`, `QUEUE_CONNECTION`, `CACHE_STORE`, `LLM_PROVIDER`, …): the committed `envs/<env>.env`, edited by the developer (ADR 0010).
+- Mocked placeholders for keys the stack would otherwise miss: `mock.env`.
+- Real secrets: the secrets file, and only the keys listed in `secrets.env.example`.
+
 ## Mocked keys
 
 `mock.env` holds obviously fake values (`mock`) for every key the stack needs but a fresh clone does not have, so compose interpolation and the application start without secrets. It is loaded for `local` and `test` only, never for `staging` and `production`, and holds no real secret (ADR 0031). Add a key there when a new service or provider needs one.
