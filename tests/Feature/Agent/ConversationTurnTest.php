@@ -162,10 +162,11 @@ it('stores nothing of a turn when storing any part of it fails', function () {
     });
 
     expect(fn () => app(ConversationService::class)->turn(null, 'Find me a Camry', CHAT_READ_TOOLS))->toThrow(RuntimeException::class, 'disk full')
-        ->and(Conversation::query()->count())->toBe(0)
         ->and(ConversationTurn::query()->count())->toBe(0)
         ->and(ConversationMessage::query()->count())->toBe(0)
-        ->and(ConversationToolCall::query()->count())->toBe(0);
+        ->and(ConversationToolCall::query()->count())->toBe(0)
+        // The empty conversation of the first transaction stays (its id was never returned), and it is not busy.
+        ->and(Conversation::query()->whereNotNull('busy_token')->count())->toBe(0);
 });
 
 it('gives the model only the most recent messages that fit the history budget', function () {

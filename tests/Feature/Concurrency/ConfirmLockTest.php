@@ -11,8 +11,10 @@ use Illuminate\Support\Str;
 
 // Like ConversationLockTest: two processes, committed rows, cleanup by hand.
 
+// A killed run leaves committed rows behind, so the tables are emptied before a test as well as after it.
 beforeEach(function () {
     $this->artisan('migrate')->assertSuccessful();
+    DB::statement('TRUNCATE conversations, leads, listings, dealers RESTART IDENTITY CASCADE');
 });
 
 afterEach(function () {

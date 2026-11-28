@@ -14,17 +14,19 @@ use Illuminate\Support\Str;
  *
  * @property int $id
  * @property string $public_id
+ * @property string|null $busy_token
+ * @property CarbonImmutable|null $busy_until
  * @property CarbonImmutable $created_at
  * @property CarbonImmutable $updated_at
  */
 class Conversation extends Model
 {
-    protected $fillable = ['public_id'];
+    protected $fillable = ['public_id', 'busy_token', 'busy_until'];
 
     /** @return array<string, string> */
     protected function casts(): array
     {
-        return ['created_at' => 'immutable_datetime', 'updated_at' => 'immutable_datetime'];
+        return ['busy_until' => 'immutable_datetime', 'created_at' => 'immutable_datetime', 'updated_at' => 'immutable_datetime'];
     }
 
     /**
@@ -51,7 +53,45 @@ class Conversation extends Model
     /** The position the next message of the conversation takes. */
     public function nextMessagePosition(): int
     {
-        return $this->messages()->count() + 1;
+        return $this->lastPosition($this->messages()) + 1;
+    }
+
+    /** The highest position among the stored tool calls; 0 for none. */
+    public function lastToolCallPosition(): int
+    {
+        return $this->lastPosition($this->toolCalls());
+    }
+
+    /** @param  HasMany<covariant ConversationMessage|ConversationToolCall, $this>  $rows */
+    private function lastPosition(HasMany $rows): int
+    {
+        $last = $rows->max('position');
+
+        return is_numeric($last) ? (int) $last : 0;
+    }
+
+    /** A turn is running: the mark is set and has not expired. */
+    public function isBusy(): bool
+    {
+        return $this->busy_token !== null && $this->busy_until !== null && $this->busy_until->isFuture();
+    }
+
+    /**
+     * Marks the conversation busy and returns the token that only the caller knows. Call it inside the transaction
+     * that locked the row and found it free.
+     */
+    public function markBusy(): string
+    {
+        $token = Str::random(40);
+        $this->forceFill(['busy_token' => $token, 'busy_until' => now()->addSeconds(config()->integer('agent.chat.busy_ceiling_seconds'))])->save();
+
+        return $token;
+    }
+
+    /** Clears the mark if it is still the one with this token; a mark that someone else took over stays. */
+    public static function release(int $id, string $token): void
+    {
+        self::query()->whereKey($id)->where('busy_token', $token)->update(['busy_token' => null, 'busy_until' => null]);
     }
 
     /** @return HasMany<ConversationTurn, $this> */

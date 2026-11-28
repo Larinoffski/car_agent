@@ -22,8 +22,9 @@ use Illuminate\Support\Str;
  * and `decline` are called by a person's HTTP request, never by the model, and `confirm` is the only place in the
  * application that creates a Lead.
  *
- * Both lock the conversation row, like a turn, so a confirmation never runs beside a turn or another confirmation of
- * the same conversation: a repeated or concurrent confirm finds the action confirmed and returns it.
+ * Both lock the conversation row for their short transaction, so two confirmations of one action run one after the
+ * other (a repeated or concurrent confirm finds the action confirmed and returns it), and refuse a conversation that
+ * is busy with a turn (ConversationBusy), so an outcome never lands in the middle of a run.
  */
 final class PendingActionService
 {
@@ -56,6 +57,7 @@ final class PendingActionService
 
     /**
      * @throws ConversationNotFound
+     * @throws ConversationBusy
      * @throws PendingActionNotFound
      * @throws ActionRejected
      */
@@ -66,6 +68,7 @@ final class PendingActionService
 
     /**
      * @throws ConversationNotFound
+     * @throws ConversationBusy
      * @throws PendingActionNotFound
      * @throws ActionRejected
      */
@@ -79,6 +82,10 @@ final class PendingActionService
         /** @var array{0: PendingAction, 1: ActionRejected|null} $done */
         $done = DB::transaction(function () use ($conversationId, $actionId, $confirm): array {
             $conversation = Conversation::lockedByPublicId($conversationId);
+            // An outcome never lands in the middle of a run: the client retries when the turn is over.
+            if ($conversation->isBusy()) {
+                throw ConversationBusy::running();
+            }
             $action = Str::isUuid($actionId)
                 ? PendingAction::query()->where('conversation_id', $conversation->id)->where('public_id', $actionId)->first()
                 : null;
