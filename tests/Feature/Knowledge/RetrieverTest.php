@@ -2,7 +2,6 @@
 
 use App\Modules\Knowledge\Enums\DocumentTopic;
 use App\Modules\Knowledge\Enums\RetrievalMode;
-use App\Modules\Knowledge\Indexing\DocumentIndexer;
 use App\Modules\Knowledge\Models\DealerDocument;
 use App\Modules\Knowledge\Retrieval\Passage;
 use App\Modules\Knowledge\Retrieval\Retriever;
@@ -11,36 +10,7 @@ use App\Shared\VectorStore\QdrantVectorStore;
 use App\Shared\VectorStore\VectorStore;
 use Illuminate\Support\Facades\DB;
 
-/** @param  array<string, mixed>  $attributes */
-function indexedDocument(string $body, array $attributes = []): DealerDocument
-{
-    $document = DealerDocument::factory()->create(['body' => $body, ...$attributes]);
-    app(DocumentIndexer::class)->index($document->id);
-
-    return $document;
-}
-
-/**
- * @return list<Passage>
- */
-function retrieve(string $question, int $limit = 5, ?int $dealerId = null, ?DocumentTopic $topic = null, RetrievalMode $mode = RetrievalMode::Hybrid): array
-{
-    return app(Retriever::class)->retrieve($question, $limit, $dealerId, $topic, $mode);
-}
-
-/** @return list<int> */
-function chunkIds(array $passages): array
-{
-    return array_map(fn (Passage $p): int => $p->chunkId, $passages);
-}
-
-/** Three paragraphs, each one chunk at size 150 and overlap 0, about three unrelated things. */
-function threeTopicBody(): string
-{
-    return "The zephyr engine is covered by a long powertrain warranty for the first owner of the vehicle.\n\n"
-        ."The quasar loan has a fixed interest rate and no penalty for paying the balance off early at all.\n\n"
-        .'The nebula shuttle takes customers home while the car is in the workshop for an oil change today.';
-}
+require_once __DIR__.'/Helpers.php';
 
 beforeEach(function () {
     config(['knowledge.chunking.size' => 150, 'knowledge.chunking.overlap' => 0]);

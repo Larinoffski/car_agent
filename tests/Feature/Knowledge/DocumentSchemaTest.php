@@ -8,14 +8,7 @@ use Illuminate\Database\QueryException;
 use Illuminate\Support\Facades\DB;
 use Illuminate\Support\Facades\Schema;
 
-/** @param  array<string, mixed>  $attributes */
-function chunkOf(DealerDocument $document, int $position, string $content, array $attributes = []): DocumentChunk
-{
-    return DocumentChunk::query()->create([
-        'document_id' => $document->id, 'position' => $position, 'content' => $content,
-        'start_offset' => 0, 'end_offset' => mb_strlen($content), ...$attributes,
-    ]);
-}
+require_once __DIR__.'/Helpers.php';
 
 it('stores a document of a dealer with its topic as an enum', function () {
     $document = DealerDocument::factory()->create(['topic' => DocumentTopic::TradeIn, 'title' => 'Trade-in policy']);

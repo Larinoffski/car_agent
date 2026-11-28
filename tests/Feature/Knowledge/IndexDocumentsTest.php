@@ -1,111 +1,13 @@
 <?php
 
 use App\Modules\Knowledge\Indexing\DocumentIndexer;
-use App\Modules\Knowledge\Indexing\IndexResult;
 use App\Modules\Knowledge\Models\DealerDocument;
 use App\Modules\Knowledge\Models\DocumentChunk;
-use App\Shared\Embedding\Embedder;
 use App\Shared\Embedding\EmbeddingHash;
-use App\Shared\Embedding\FakeEmbedder;
 use Illuminate\Support\Facades\DB;
 use Illuminate\Support\Facades\Log;
 
-/**
- * A real embedder wrapped to count calls. A text containing BADDIM gets a vector of the wrong size, which the
- * store refuses: a way to make the write step fail halfway.
- */
-class KnowledgeSpyEmbedder implements Embedder
-{
-    /** @var list<list<string>> */
-    public array $calls = [];
-
-    /** Runs while embed() is "waiting for the provider": a place to change data under the indexer's feet. */
-    public ?Closure $duringEmbed = null;
-
-    public function __construct(private readonly FakeEmbedder $inner, private readonly string $model = 'fake-hash-v1') {}
-
-    public function embed(array $texts): array
-    {
-        $this->calls[] = $texts;
-        if ($this->duringEmbed !== null) {
-            ($this->duringEmbed)();
-        }
-
-        return array_map(
-            fn (string $text, array $vector): array => str_contains($text, 'BADDIM') ? [1.0, 0.0] : $vector,
-            $texts,
-            $this->inner->embed($texts),
-        );
-    }
-
-    public function dimensions(): int
-    {
-        return $this->inner->dimensions();
-    }
-
-    public function model(): string
-    {
-        return $this->model;
-    }
-
-    public function embeddedTexts(): int
-    {
-        return array_sum(array_map('count', $this->calls));
-    }
-}
-
-function knowledgeEmbedder(string $model = 'fake-hash-v1'): KnowledgeSpyEmbedder
-{
-    $spy = new KnowledgeSpyEmbedder(new FakeEmbedder(config()->integer('embedding.dimensions')), $model);
-    app()->instance(Embedder::class, $spy);
-
-    return $spy;
-}
-
-function chunkingOf(int $size, int $overlap): void
-{
-    config(['knowledge.chunking.size' => $size, 'knowledge.chunking.overlap' => $overlap]);
-}
-
-/** The indexer is resolved per call, so it reads the chunking config and the embedder of the moment. */
-function indexDocuments(bool $force = false): IndexResult
-{
-    return app(DocumentIndexer::class)->indexAll($force);
-}
-
-/** @param  array<string, mixed>  $attributes */
-function sentencesDocument(int $count = 12, array $attributes = []): DealerDocument
-{
-    $sentences = array_map(fn (int $i): string => "Sentence number {$i} says something useful.", range(1, $count));
-
-    return DealerDocument::factory()->create(['body' => implode(' ', $sentences), ...$attributes]);
-}
-
-/** @return list<string> */
-function chunkContents(DealerDocument $document): array
-{
-    return DocumentChunk::query()->where('document_id', $document->id)->orderBy('position')->pluck('content')->all();
-}
-
-/** @return list<string> The stored vectors of the document's chunks as text, in chunk order. */
-function chunkVectors(DealerDocument $document): array
-{
-    return array_column(DB::select('SELECT embedding::text AS vector FROM document_chunks WHERE document_id = ? ORDER BY position', [$document->id]), 'vector');
-}
-
-/** @return list<string> the data-changing statements run by $callback */
-function indexWritesDuring(Closure $callback): array
-{
-    $writes = [];
-    DB::listen(function ($query) use (&$writes) {
-        if (preg_match('/^\s*(update|insert|delete)/i', $query->sql)) {
-            $writes[] = $query->sql;
-        }
-    });
-    $callback();
-
-    return $writes;
-}
+require_once __DIR__.'/Helpers.php';
 
 beforeEach(function () {
     chunkingOf(200, 40);
