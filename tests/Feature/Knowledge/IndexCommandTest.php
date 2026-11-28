@@ -5,7 +5,7 @@ use App\Modules\Knowledge\Models\DocumentChunk;
 use Illuminate\Support\Facades\Artisan;
 use Illuminate\Support\Facades\DB;
 
-// knowledgeEmbedder(), chunkingOf() and sentencesDocument() come from IndexDocumentsTest.php.
+require_once __DIR__.'/Helpers.php';
 
 it('indexes the documents and prints the counts', function () {
     knowledgeEmbedder();
