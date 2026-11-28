@@ -13,6 +13,7 @@ The assistant answers a question by asking a language model, running the tools t
 | `app/Modules/Agent/Answer` | `FinalAnswerSchema`, `FinalAnswer`, `Grounding`, `GroundingResult`, `PriorGrounding` |
 | `app/Modules/Agent/Conversation` | `ConversationService`, `PendingActionService`, `PendingActionStatus`, `MessageCodec`, `CitationCodec`, `HistoryWindow`, `TurnOutcome`, the exceptions `ConversationNotFound`, `PendingActionNotFound`, `ActionRejected`, and `Models` (`Conversation`, `ConversationTurn`, `ConversationMessage`, `ConversationToolCall`, `PendingAction`) |
 | `app/Modules/Agent/Http` | `ChatController`, `ChatActionController`, `ChatRequest`, `ChatPresenter` |
+| `app/Modules/Agent/Console` | `PurgeConversationsCommand` (`conversations:purge`) |
 | `app/Modules/Agent/Llm` | `RuleBasedLlmClient`, the stand-in model |
 | `config/agent.php` | model name, limits, caps of tool output, the chat (tools, history budget, rate limit), the expiry of pending actions |
 | `tests/Unit/Agent`, `tests/Feature/Agent`, `tests/Feature/Api/Chat*`, `tests/Feature/Concurrency` | tests of the parts, of the loop, of the storage, of the endpoints and of the busy marker and locks (two real processes) |
@@ -168,7 +169,16 @@ After a confirmation, a decline, an expiry or a failure the conversation gets a 
 
 **Why a prompt injection cannot create a lead.** A lead is created in one place, `PendingActionService::confirm`, which is called only by the confirm endpoint (a test searches `app/` for any other code that creates a `Lead`). That endpoint is a request of the user: the model has no tool that reaches it, a chat message is text the model reads and not a call, and a tool result or a document is text. Whatever a listing description, a document or the user's own message makes the model do, the worst outcome is a proposal that the user sees in full and can decline; a model that says "the user confirmed" or "I created the lead" changes the words of the answer, not the database. The evals `model-confirming-on-its-own-creates-nothing` and `injected-listing-text-creates-no-lead` run exactly that. Two limits: in the MVP the conversation id is the only credential, so whoever holds it can also confirm (ADR 0057, 0037); and the summary shown is the one stored with the proposal, so the user confirms what they were shown, while the listing is re-checked only at confirmation.
 
-**Personal data.** The contact details of a request are stored in: the user's own message (`conversation_messages`, `conversation_turns.user_message`), the tool-use input in the transcript and in `conversation_tool_calls.input` (a replay needs them), `pending_actions.payload` and `.summary`, and the `leads` row once confirmed. The tool result that the model receives, the `[action outcome]` messages and the log lines do not contain them; a test runs the whole flow with a recording logger and checks that no name, email, phone or message appears. Nothing deletes them yet: there is no retention or erasure job, and the id in a URL appears in access logs.
+**Personal data.** Where the contact details of a request live:
+
+| Where | What | How long |
+|---|---|---|
+| the user's own message: `conversation_messages` (user text block) and `conversation_turns.user_message` | what the user typed, name and email included | until the conversation is purged |
+| the tool-use input in the transcript (`conversation_messages`, assistant block) and in `conversation_tool_calls.input` | what the model passed to `create_dealer_lead` (a replay needs it) | until the conversation is purged |
+| `pending_actions.payload` and `.summary` | the proposal | scrubbed (payload reduced to `listing_id`, summary replaced by a neutral line) when the action is declined, replaced, expired or failed; kept while it is pending and, once confirmed, until the conversation is purged; an action that expired and that nobody touched stays `pending` with its details until the purge |
+| `leads` | the request the dealer acts on | not touched by the purge |
+
+The tool result that the model receives, the `[action outcome]` messages and the log lines do not contain them. A `QueryException` of the insert of a lead holds the bound values in its message, so `PendingActionService::confirm` catches it and throws an exception with only the SQLSTATE and no `previous`; a test makes the insert fail and checks the exception and a recording logger. **The full history, contact details included, is sent to the model provider on every turn** (up to `agent.chat.history_max_chars`); a real provider therefore receives them, which a privacy notice has to say. Retention: `php artisan conversations:purge {--days=} {--force}` deletes the conversations not used for `agent.retention.conversation_days` (30) days, with their turns, messages, tool calls and pending actions, confirmed ones included (the lead has no link to its action and is kept); it refuses outside local and testing without `--force` and is scheduled daily with `--force` in `routes/console.php` (it needs a running scheduler, `php artisan schedule:run` every minute). The id in a URL appears in access logs.
 
 ## The system prompt
 
