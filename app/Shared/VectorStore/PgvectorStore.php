@@ -76,19 +76,12 @@ final class PgvectorStore implements VectorStore
         $bindings[] = $literal;
         $bindings[] = $limit;
 
-        // An HNSW scan filters after it collects candidates, so a selective filter can leave fewer than LIMIT
-        // rows. The scan settings are set per query with set_config(..., true): transaction-local, so they
-        // never reach the next user of a pooled or long-lived connection.
-        $rows = $this->guardDimensions(count($vector), fn (): array => $this->db()->transaction(function (Connection $db) use ($table, $keyColumn, $embedding, $where, $bindings): array {
-            $db->select("SELECT set_config('hnsw.ef_search', ?, true), set_config('hnsw.iterative_scan', ?, true)", [(string) $this->efSearch, $this->iterativeScan]);
-
-            return $db->select(
-                "SELECT {$this->wrap($keyColumn)}::text AS key, 1 - ({$embedding} <=> ?::vector) AS score "
-                ."FROM {$this->wrap($table)} WHERE ".implode(' AND ', $where)
-                ." ORDER BY {$embedding} <=> ?::vector LIMIT ?",
-                $bindings,
-            );
-        }));
+        $rows = $this->guardDimensions(count($vector), fn (): array => $this->withScanSettings(fn (Connection $db): array => $db->select(
+            "SELECT {$this->wrap($keyColumn)}::text AS key, 1 - ({$embedding} <=> ?::vector) AS score "
+            ."FROM {$this->wrap($table)} WHERE ".implode(' AND ', $where)
+            ." ORDER BY {$embedding} <=> ?::vector LIMIT ?",
+            $bindings,
+        )));
 
         $matches = [];
         foreach ($rows as $row) {
@@ -104,6 +97,26 @@ final class PgvectorStore implements VectorStore
             ?: (is_numeric($a->key) && is_numeric($b->key) ? (float) $a->key <=> (float) $b->key : strcmp($a->key, $b->key)));
 
         return $matches;
+    }
+
+    /**
+     * Runs $query in a transaction with the HNSW query-time settings applied to it. An HNSW scan filters after
+     * it collects candidates, so a selective filter can leave fewer than LIMIT rows; the settings are set per
+     * query with set_config(..., true): transaction-local, so they never reach the next user of a pooled or
+     * long-lived connection. Every query that scans the HNSW index goes through here (ADR 0044).
+     *
+     * @template T
+     *
+     * @param  callable(Connection): T  $query
+     * @return T
+     */
+    public function withScanSettings(callable $query): mixed
+    {
+        return $this->db()->transaction(function (Connection $db) use ($query): mixed {
+            $db->select("SELECT set_config('hnsw.ef_search', ?, true), set_config('hnsw.iterative_scan', ?, true)", [(string) $this->efSearch, $this->iterativeScan]);
+
+            return $query($db);
+        });
     }
 
     /**
@@ -151,11 +164,12 @@ final class PgvectorStore implements VectorStore
     }
 
     /**
-     * Cosine distance is undefined (NaN) for a zero vector, so such input is rejected here, not stored.
+     * The text form pgvector reads (`[0.1,0.2]`), to bind with a `?::vector` cast. Cosine distance is
+     * undefined (NaN) for a zero vector, so such input is rejected here, not stored.
      *
      * @param  list<float>  $vector
      */
-    private function literal(array $vector): string
+    public function literal(array $vector): string
     {
         if ($vector === []) {
             throw new InvalidArgumentException('The vector is empty.');

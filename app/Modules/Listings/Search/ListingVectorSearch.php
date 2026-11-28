@@ -2,7 +2,6 @@
 
 namespace App\Modules\Listings\Search;
 
-use App\Shared\Embedding\Embedder;
 use App\Shared\VectorStore\VectorStore;
 
 /**
@@ -12,7 +11,7 @@ use App\Shared\VectorStore\VectorStore;
 final class ListingVectorSearch
 {
     public function __construct(
-        private readonly Embedder $embedder,
+        private readonly ListingQueryVector $queryVector,
         private readonly VectorStore $vectors,
         private readonly ListingHitLoader $hits,
     ) {}
@@ -23,10 +22,9 @@ final class ListingVectorSearch
      */
     public function search(string $query, int $limit, array $filters = []): array
     {
-        $vector = $this->embedder->embed([$query])[0];
+        $vector = $this->queryVector->of($query);
 
-        // A query without word tokens has no direction; the store would refuse it.
-        if (array_filter($vector, static fn (float $value): bool => $value !== 0.0) === []) {
+        if ($vector === null) {
             return [];
         }
 
