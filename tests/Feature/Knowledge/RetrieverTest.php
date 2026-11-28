@@ -279,11 +279,12 @@ it('uses the chunking-independent search parser and depth of its own configurati
     expect(retrieve('zephyr absentword', mode: RetrievalMode::Fulltext))->toBe([]);
 });
 
-it('ships with the parser and RRF constant chosen by the evaluation in docs/rag.md', function () {
+it('ships with the chunking, parser and RRF constant chosen by the evaluation in docs/rag.md', function () {
     // Read from the file, not from config(): the environment of a test run may override a key.
     $defaults = require config_path('knowledge.php');
 
-    expect($defaults['retrieval']['parser'])->toBe('or')
+    expect($defaults['chunking'])->toBe(['size' => 400, 'overlap' => 100])
+        ->and($defaults['retrieval']['parser'])->toBe('or')
         ->and($defaults['retrieval']['rrf_k'])->toBe(10)
         ->and($defaults['retrieval']['candidates'])->toBe(50);
 });

@@ -6,10 +6,11 @@ return [
     | How a dealer document is cut into chunks (ADR 0049, docs/rag.md). 'size' is the most characters a chunk holds
     | (a single word longer than that is kept whole), 'overlap' the most characters of whole sentences repeated at
     | the start of the next chunk. Characters, not bytes. A change takes effect at the next `knowledge:index`,
-    | which re-chunks every document whose chunks were cut with other values.
+    | which re-chunks every document whose chunks were cut with other values. 400 and 100 are chosen by the
+    | comparison in docs/rag.md (ADR 0049).
     */
     'chunking' => [
-        'size' => (int) env('KNOWLEDGE_CHUNK_SIZE', 800),
+        'size' => (int) env('KNOWLEDGE_CHUNK_SIZE', 400),
         'overlap' => (int) env('KNOWLEDGE_CHUNK_OVERLAP', 100),
     ],
 
