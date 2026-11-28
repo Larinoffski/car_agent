@@ -4,7 +4,9 @@ SECRETS_FILE := $(SECRETS_DIR)/$(ENV).env
 export SECRETS_DIR
 
 COMPOSE := docker compose -f compose.yaml -f compose.$(ENV).yaml \
-	--env-file envs/$(ENV).env $(if $(wildcard $(SECRETS_FILE)),--env-file $(SECRETS_FILE))
+	--env-file envs/$(ENV).env \
+	$(if $(filter local test,$(ENV)),--env-file envs/mock.env) \
+	$(if $(wildcard $(SECRETS_FILE)),--env-file $(SECRETS_FILE))
 
 PHPSTAN = $(COMPOSE) run --rm --no-deps app vendor/bin/phpstan analyse --memory-limit=1G
 
@@ -20,7 +22,7 @@ config: ## Validate compose files for ENV
 build: ## Build images
 	$(COMPOSE) build
 
-up: ## Start services in the background
+up: ## Start services in the background; optional ones: make up COMPOSE_PROFILES=redis,rabbitmq
 	$(COMPOSE) up -d
 
 down: ## Stop services

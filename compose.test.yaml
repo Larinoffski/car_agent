@@ -3,6 +3,7 @@ services:
   app:
     env_file:
       - envs/test.env
+      - envs/mock.env
       - path: ${SECRETS_DIR:?}/test.env
         required: false
     volumes:
