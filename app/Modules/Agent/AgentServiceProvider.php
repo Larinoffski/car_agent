@@ -2,6 +2,7 @@
 
 namespace App\Modules\Agent;
 
+use App\Modules\Agent\Console\PurgeConversationsCommand;
 use App\Modules\Agent\Loop\AgentSettings;
 use App\Modules\Agent\Tools\CompareListingsTool;
 use App\Modules\Agent\Tools\CreateDealerLeadTool;
@@ -35,5 +36,10 @@ class AgentServiceProvider extends ServiceProvider
             $app->make(SearchDocsTool::class),
             $app->make(CreateDealerLeadTool::class),
         ]));
+    }
+
+    public function boot(): void
+    {
+        $this->commands([PurgeConversationsCommand::class]);
     }
 }

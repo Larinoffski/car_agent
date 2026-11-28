@@ -61,4 +61,12 @@ return [
         'expires_after_seconds' => (int) env('AGENT_ACTION_EXPIRES_AFTER_SECONDS', 900),
     ],
 
+    /*
+    | How long a conversation is kept after its last use (php artisan conversations:purge, scheduled daily). Leads are not
+    | touched. docs/agent.md says where the contact details of a conversation live.
+    */
+    'retention' => [
+        'conversation_days' => (int) env('AGENT_CONVERSATION_RETENTION_DAYS', 30),
+    ],
+
 ];

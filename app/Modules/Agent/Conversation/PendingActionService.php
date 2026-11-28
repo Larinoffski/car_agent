@@ -15,8 +15,10 @@ use App\Shared\Llm\Message;
 use App\Shared\Llm\Role;
 use App\Shared\Llm\TextBlock;
 use Carbon\CarbonImmutable;
+use Illuminate\Database\QueryException;
 use Illuminate\Support\Facades\DB;
 use Illuminate\Support\Str;
+use RuntimeException;
 
 /**
  * The life of a pending action (ADR 0058). `propose` stores what the model asked for and does nothing else. `confirm`
@@ -35,8 +37,12 @@ final class PendingActionService
      */
     public function propose(Conversation $conversation, PendingActionProposal $proposal): PendingAction
     {
-        PendingAction::query()->where('conversation_id', $conversation->id)->where('status', PendingActionStatus::Pending)
-            ->update(['status' => PendingActionStatus::Replaced, 'resolved_at' => now()]);
+        foreach (PendingAction::query()->where('conversation_id', $conversation->id)->where('status', PendingActionStatus::Pending)->get() as $old) {
+            $old->status = PendingActionStatus::Replaced;
+            $old->resolved_at = CarbonImmutable::now();
+            $old->scrub();
+            $old->save();
+        }
 
         return PendingAction::query()->create([
             'public_id' => Str::uuid()->toString(),
@@ -121,14 +127,20 @@ final class PendingActionService
                 return [$action, ActionRejected::listingUnavailable()];
             }
 
-            $lead = Lead::query()->create([
-                'listing_id' => $listing->id,
-                'contact_name' => $action->payload['contact_name'],
-                'email' => $action->payload['email'],
-                'phone' => $action->payload['phone'],
-                'message' => $action->payload['message'],
-                'status' => LeadStatus::New,
-            ]);
+            try {
+                $lead = Lead::query()->create([
+                    'listing_id' => $listing->id,
+                    'contact_name' => $action->payload['contact_name'] ?? '',
+                    'email' => $action->payload['email'] ?? '',
+                    'phone' => $action->payload['phone'] ?? null,
+                    'message' => $action->payload['message'] ?? null,
+                    'status' => LeadStatus::New,
+                ]);
+            } catch (QueryException $e) {
+                // The message of a QueryException holds the SQL with the bound values: the contact details. It goes
+                // neither up the stack, where the handler would log it, nor into `previous`, which is logged as well.
+                throw new RuntimeException("The lead could not be stored (SQLSTATE {$e->getCode()}).");
+            }
             $action->lead_id = $lead->id;
             $this->close($conversation, $action, PendingActionStatus::Confirmed, "The user confirmed the pending action {$action->type} for listing {$listingId}. The request to the dealer was created. Do not propose it again.");
 
@@ -148,6 +160,9 @@ final class PendingActionService
     {
         $action->status = $status;
         $action->resolved_at = CarbonImmutable::now();
+        if ($status !== PendingActionStatus::Confirmed) {
+            $action->scrub();
+        }
         $action->save();
 
         ConversationMessage::query()->create([

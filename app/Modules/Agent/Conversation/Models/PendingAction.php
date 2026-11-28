@@ -14,7 +14,7 @@ use Illuminate\Database\Eloquent\Model;
  * @property string $public_id
  * @property int $conversation_id
  * @property string $type
- * @property array{listing_id: int, contact_name: string, email: string, phone: string|null, message: string|null} $payload
+ * @property array{listing_id: int, contact_name?: string, email?: string, phone?: string|null, message?: string|null} $payload Without the contact details once the action ended unconfirmed (scrub).
  * @property string $summary
  * @property PendingActionStatus $status
  * @property CarbonImmutable $expires_at
@@ -34,6 +34,17 @@ class PendingAction extends Model
             'expires_at' => 'immutable_datetime',
             'resolved_at' => 'immutable_datetime',
         ];
+    }
+
+    /**
+     * Removes the contact details from an action that will never be carried out (declined, replaced, expired, failed):
+     * the type, the listing, the status and the times stay. Does not save.
+     */
+    public function scrub(): void
+    {
+        $listingId = $this->payload['listing_id'];
+        $this->payload = ['listing_id' => $listingId];
+        $this->summary = "Request about listing {$listingId}. The contact details were removed because it was not sent.";
     }
 
     public function expired(): bool
