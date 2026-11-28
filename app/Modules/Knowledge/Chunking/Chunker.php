@@ -32,6 +32,12 @@ final class Chunker
         }
     }
 
+    /** The parameters as "size:overlap": what a document records about how its chunks were cut. */
+    public function signature(): string
+    {
+        return "{$this->size}:{$this->overlap}";
+    }
+
     /** @return list<Chunk> */
     public function chunk(string $body): array
     {

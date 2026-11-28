@@ -183,3 +183,7 @@ it('is deterministic', function () {
 it('rejects a size below 1, a negative overlap and an overlap that is not smaller than the size', function (int $size, int $overlap) {
     new Chunker($size, $overlap);
 })->with([[0, 0], [100, -1], [100, 100], [100, 150]])->throws(InvalidArgumentException::class);
+
+it('names its parameters as size:overlap, which is what a document records about how it was chunked', function () {
+    expect((new Chunker(800, 100))->signature())->toBe('800:100');
+});
