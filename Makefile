@@ -51,6 +51,7 @@ composer: ## Run a Composer command: make composer CMD="require vendor/package"
 test: ## Run tests (stack must be up): make test ARGS="--filter=Health"
 	$(COMPOSE) exec app vendor/bin/pest $(ARGS)
 
+# phpunit.xml excludes the group `evals`; a --group on the command line replaces that exclusion, so this runs only the evals.
 evals: ## Run the agent evals, a group of their own (stack must be up): make evals ARGS="--filter=step-limit"
 	$(COMPOSE) exec app vendor/bin/pest --group=evals $(ARGS)
 
