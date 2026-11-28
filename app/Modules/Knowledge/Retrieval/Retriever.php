@@ -17,7 +17,10 @@ use InvalidArgumentException;
  *
  * Chunks of one document that overlap are one passage: of two result chunks that share text only the better
  * ranked is kept (ADR 0050), so the context an agent builds from the result has no text twice. The ranking asks
- * for more chunks than the limit, so dropping an overlapping neighbour does not leave the result short.
+ * for three times the limit, which keeps the result at the limit as long as a kept chunk overlaps at most its two
+ * neighbours; it can be shorter when a chunk overlaps more of them. The part of a dropped chunk outside the
+ * overlap is not returned: measured in ADR 0050, that costs nothing visible in hybrid mode and some recall in
+ * full-text mode.
  */
 final class Retriever
 {
@@ -30,7 +33,7 @@ final class Retriever
     public function __construct(private readonly PostgresRankedSearch $ranked) {}
 
     /**
-     * @return list<Passage> Best first; at most $limit, fewer when fewer chunks match.
+     * @return list<Passage> Best first; at most $limit. Fewer when fewer chunks match, or when the ranked chunks overlap one another so that dropping the overlapping ones leaves fewer than $limit.
      */
     public function retrieve(string $question, int $limit = 5, ?int $dealerId = null, ?DocumentTopic $topic = null, RetrievalMode $mode = RetrievalMode::Hybrid): array
     {
