@@ -24,9 +24,9 @@ use App\Shared\Llm\Usage;
 
 require_once __DIR__.'/Helpers.php';
 
-function loopSettings(int $steps = 8, int $tokens = 100000, float $seconds = 30.0): AgentSettings
+function loopSettings(int $steps = 8, int $tokens = 100000, float $seconds = 30.0, int $callsPerStep = 8): AgentSettings
 {
-    return new AgentSettings('test-model', 512, $steps, $tokens, $seconds);
+    return new AgentSettings('test-model', 512, $steps, $tokens, $seconds, $callsPerStep);
 }
 
 /** @param  list<StubTool>  $tools */
@@ -127,12 +127,17 @@ it('ends on plain text by wrapping it: no ids, no citations', function () {
         ->and(count($result->transcript))->toBe(2);
 });
 
-it('treats an empty reply as no answer and gives the fallback', function () {
-    $llm = (new FakeLlmClient)->push(textTurn('   '));
+it('treats an empty reply as no answer: its own stop cause and the fallback', function () {
+    $blank = (new FakeLlmClient)->push(textTurn('   '));
+    $nothing = (new FakeLlmClient)->push(toolTurn([], stop: StopReason::EndTurn));
 
-    $result = loopFor($llm, [new StubTool])->run('hello', [], ['stub']);
+    $first = loopFor($blank, [new StubTool])->run('hello', [], ['stub']);
+    $second = loopFor($nothing, [new StubTool])->run('hello', [], ['stub']);
 
-    expect($result->answer->answer)->toBe(AgentLoop::FALLBACK_ANSWER);
+    expect($first->stopCause)->toBe(StopCause::EmptyResponse)
+        ->and($first->answer->answer)->toBe(AgentLoop::FALLBACK_ANSWER)
+        ->and($second->stopCause)->toBe(StopCause::EmptyResponse)
+        ->and($second->answer->answer)->toBe(AgentLoop::FALLBACK_ANSWER);
 });
 
 it('runs a tool, feeds the result back, and ends on final_answer', function () {
@@ -330,6 +335,44 @@ it('stops at the step limit with its own cause and a fallback, without running t
     expect($last->role)->toBe(Role::User)
         ->and(resultBlocks($last)[0]->toolUseId)->toBe('t3')
         ->and(resultBlocks($last)[0]->isError)->toBeTrue();
+});
+
+it('checks the limits before each tool use of a response and answers the rest as not run', function () {
+    $slow = new StubTool('stub', function (array $input): ToolResult {
+        usleep(120_000);
+
+        return ToolResult::ok('{}');
+    });
+    $llm = (new FakeLlmClient)->push(toolTurn([useTool('t1', 'stub'), useTool('t2', 'stub'), useTool('t3', 'stub')]));
+
+    $result = loopFor($llm, [$slow], loopSettings(seconds: 0.1))->run('go', [], ['stub']);
+
+    $answered = resultBlocks($result->transcript[2]);
+    expect($result->stopCause)->toBe(StopCause::Timeout)
+        ->and($slow->calls)->toHaveCount(1)
+        ->and(count($result->toolCalls))->toBe(1)
+        ->and(count($result->transcript))->toBe(3)
+        ->and(array_map(fn (ToolResultBlock $r): string => $r->toolUseId, $answered))->toBe(['t1', 't2', 't3'])
+        ->and(array_map(fn (ToolResultBlock $r): bool => $r->isError, $answered))->toBe([false, true, true])
+        ->and($answered[1]->content)->toContain('Not run');
+});
+
+it('runs at most the configured number of tool uses of one response and answers the excess as not run', function () {
+    $tool = new StubTool;
+    $llm = (new FakeLlmClient)->push(
+        toolTurn(array_map(fn (int $i): ToolUseBlock => useTool("t{$i}", 'stub'), range(1, 5))),
+        textTurn('done'),
+    );
+
+    $result = loopFor($llm, [$tool], loopSettings(callsPerStep: 2))->run('go', [], ['stub']);
+
+    $answered = resultBlocks($llm->requests()[1]->messages[2]);
+    expect($result->stopCause)->toBe(StopCause::Completed)
+        ->and($tool->calls)->toHaveCount(2)
+        ->and(count($result->toolCalls))->toBe(2)
+        ->and(array_map(fn (ToolResultBlock $r): string => $r->toolUseId, $answered))->toBe(['t1', 't2', 't3', 't4', 't5'])
+        ->and(array_map(fn (ToolResultBlock $r): bool => $r->isError, $answered))->toBe([false, false, true, true, true])
+        ->and($answered[2]->content)->toContain('Not run')->toContain('2');
 });
 
 it('stops when the token budget is spent', function () {

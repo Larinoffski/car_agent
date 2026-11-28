@@ -13,12 +13,15 @@ return [
     | Hard limits of one run. Hitting one ends the run with a stop cause and a fallback answer, never an exception.
     | 'max_steps' counts model calls. 'token_budget' is the sum of input and output tokens of all calls of the run
     | (the input of every call repeats the earlier turns, so it grows with each step). 'timeout_seconds' is wall
-    | clock time, checked between model calls and tool calls: a single call that hangs is the client's timeout to cut.
+    | clock time, checked between model calls and before each tool call: a single call that hangs is the client's
+    | timeout to cut. 'max_tool_calls_per_step' is how many tool calls of one model response are run; the rest of that
+    | response is answered as not run.
     */
     'limits' => [
         'max_steps' => (int) env('AGENT_MAX_STEPS', 8),
         'token_budget' => (int) env('AGENT_TOKEN_BUDGET', 30000),
         'timeout_seconds' => (float) env('AGENT_TIMEOUT_SECONDS', 60),
+        'max_tool_calls_per_step' => (int) env('AGENT_MAX_TOOL_CALLS_PER_STEP', 5),
     ],
 
     /*
