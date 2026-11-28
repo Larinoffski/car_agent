@@ -129,7 +129,7 @@ nginx is the only peer of `app` (the app ports are not published). `bootstrap/ap
 ## Data flow
 
 1. A request reaches nginx on port 8080.
-2. nginx passes it to `app`: under `fpm` over FastCGI to php-fpm, always with `public/index.php` as the script; under `frankenphp` as an HTTP/1.1 request to Octane on port 8000 over a reused connection, with the upstream `Server` header hidden.
+2. nginx passes it to `app`: under `fpm` over FastCGI to php-fpm, always with `public/index.php` as the script; under `frankenphp` as an HTTP request to Octane on port 8000, with the upstream `Server` header hidden.
 3. Laravel handles it and reads or writes PostgreSQL. Under Octane the application stays booted between requests, so code must not keep per-request state in singletons or static properties (ADR 0022).
 
 Decisions behind this design are recorded in [adr/](adr/).
