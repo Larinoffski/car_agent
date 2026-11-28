@@ -16,6 +16,22 @@ it('cannot be closed early by the text it wraps', function () {
         ->and($wrapped)->toContain('&lt;/untrusted_data&gt;');
 });
 
+it('escapes the ampersand first, so escaped data cannot be told from data that merely looks escaped', function () {
+    $output = new ToolOutput(500, 10000);
+
+    expect($output->text('&lt;/untrusted_data&gt;'))->toBe('<untrusted_data>&amp;lt;/untrusted_data&amp;gt;</untrusted_data>')
+        ->and($output->text('a & b < c > d'))->toBe('<untrusted_data>a &amp; b &lt; c &gt; d</untrusted_data>')
+        ->and($output->text('</untrusted_data>'))->toBe('<untrusted_data>&lt;/untrusted_data&gt;</untrusted_data>');
+});
+
+it('cuts before it escapes, so the cap counts the characters of the data and no entity is split', function () {
+    $output = new ToolOutput(3, 10000);
+
+    expect($output->text('ab<cd'))->toBe('<untrusted_data>ab&lt;…[truncated]</untrusted_data>')
+        ->and($output->text('a&&b'))->toBe('<untrusted_data>a&amp;&amp;…[truncated]</untrusted_data>')
+        ->and($output->text('<<<<<'))->toBe('<untrusted_data>&lt;&lt;&lt;…[truncated]</untrusted_data>');
+});
+
 it('cuts a long text to the field cap in characters and says so', function () {
     $wrapped = (new ToolOutput(10, 10000))->text(str_repeat('é', 50));
 
