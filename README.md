@@ -84,6 +84,21 @@ make retrieval-eval                                                             
 
 `hybrid` is computed in PostgreSQL and needs `VECTOR_STORE=pgvector`: under another vector store the default mode answers 500 (JSON, with a message naming the store) instead of degrading, so such a deployment must ask for `mode=fulltext` or `mode=vector` explicitly. The embedder is the fake, lexical one, so the metrics compare configurations on synthetic data and say nothing about semantic quality: read the tables and their limits in [docs/retrieval-eval.md](docs/retrieval-eval.md).
 
+## Dealer documents and retrieval (RAG)
+
+Dealer documents (warranty, trade-in, financing, service, returns) are cut into chunks, embedded and searched; the endpoint answers a question with passages and the citation of each (document, dealer, topic, chunk, character offsets). It is the retrieval half of RAG; a later stage generates the answer.
+
+```sh
+make seed                                   # the dealers (once; the documents belong to dealers)
+make seed-docs                              # 54 documents for 12 dealers, the same every time (--dealers, --seed, --force)
+make index-docs                             # chunk and embed; a second run changes nothing, an edited document is cut again alone
+curl 'http://127.0.0.1:8080/api/v1/knowledge/search?q=What+is+the+deductible+for+each+approved+repair+visit%3F&dealer_id=5&topic=warranty&limit=3'
+make rag-eval                               # recall@5, MRR@5, nDCG@5 and document hit per mode and question class, with the chance baseline
+make rag-eval ARGS="--sweep=200:0,400:100,800:100"   # compare chunk sizes and overlaps
+```
+
+`q` is required (1 to 200 characters), `limit` defaults to 5 (at most 20), `topic` is `warranty`, `trade_in`, `financing`, `service` or `returns`, and `mode` is `hybrid` (default), `fulltext` or `vector`. Vector and hybrid need `VECTOR_STORE=pgvector` (500 otherwise; `mode=fulltext` works). `make seed` deletes the documents together with the dealers. The embedder is the fake, lexical one and the corpus is tiny and synthetic: how it works, the tables behind the chunk size, and what the numbers do not show are in [docs/rag.md](docs/rag.md).
+
 Environments and secrets: [envs/README.md](envs/README.md). Architecture: [docs/architecture.md](docs/architecture.md). `make help` lists all targets.
 
 ## Project structure
