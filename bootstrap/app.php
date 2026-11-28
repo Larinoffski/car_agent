@@ -22,7 +22,7 @@ return Application::configure(basePath: dirname(__DIR__))
         );
     })
     ->withExceptions(function (Exceptions $exceptions): void {
-        // Every /api response is JSON, errors included, whatever the Accept header says (ADR 0021).
+        // Every /api response is JSON, errors included, whatever the Accept header says (ADR 0038).
         $exceptions->shouldRenderJsonWhen(
             fn (Request $request, Throwable $e): bool => $request->is('api/*') || $request->expectsJson(),
         );
