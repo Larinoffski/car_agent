@@ -5,6 +5,7 @@ namespace App\Modules\Listings\Jobs;
 use App\Modules\Listings\Embedding\EmbeddingBatchResult;
 use App\Modules\Listings\Embedding\ListingEmbeddingText;
 use App\Modules\Listings\Models\Listing;
+use App\Shared\Embedding\BatchEmbedding;
 use App\Shared\Embedding\Embedder;
 use App\Shared\VectorStore\VectorStore;
 use Illuminate\Bus\Queueable;
@@ -14,7 +15,6 @@ use Illuminate\Foundation\Bus\Dispatchable;
 use Illuminate\Queue\InteractsWithQueue;
 use Illuminate\Support\Facades\DB;
 use Illuminate\Support\Facades\Log;
-use UnexpectedValueException;
 
 /**
  * Embeds a batch of listings. A listing whose stored hash matches the current text and model is left alone,
@@ -72,37 +72,23 @@ final class EmbedListings implements ShouldQueue
         }
 
         // 2. Embed, outside any transaction.
+        $embedded = BatchEmbedding::embed($embedder, array_map(static fn (array $item): string => $item['text'], $pending));
+        $emptyIds = $embedded['empty'];
         $toWrite = [];
-        $emptyIds = [];
 
-        if ($pending !== []) {
-            $keys = array_keys($pending);
-            $embeddings = $embedder->embed(array_column($pending, 'text'));
-
-            if (count($embeddings) !== count($keys)) {
-                throw new UnexpectedValueException(sprintf('The embedder returned %d vectors for %d texts.', count($embeddings), count($keys)));
-            }
-
-            foreach ($embeddings as $i => $vector) {
-                if (array_filter($vector, static fn (float $value): bool => $value !== 0.0) === []) {
-                    $emptyIds[] = $keys[$i];
-
-                    continue;
-                }
-
-                $toWrite[$keys[$i]] = ['vector' => $vector, 'hash' => $pending[$keys[$i]]['hash']];
-            }
+        foreach ($embedded['vectors'] as $id => $vector) {
+            $toWrite[$id] = ['vector' => $vector, 'hash' => $pending[$id]['hash']];
         }
 
         // 3. One short transaction: lock, check the text is still the one that was embedded, write.
-        $embedded = $toWrite === [] ? 0 : DB::transaction(fn (): int => $this->write($toWrite, $model, $embedder, $vectors, $texts));
+        $written = $toWrite === [] ? 0 : DB::transaction(fn (): int => $this->write($toWrite, $model, $embedder, $vectors, $texts));
 
         $result = new EmbeddingBatchResult(
-            $embedded,
+            $written,
             $unchanged,
             count($emptyIds),
             $emptyIds,
-            count($ids) - $embedded - $unchanged - count($emptyIds),
+            count($ids) - $written - $unchanged - count($emptyIds),
         );
 
         if ($result->empty > 0) {

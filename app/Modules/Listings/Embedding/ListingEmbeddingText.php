@@ -3,6 +3,7 @@
 namespace App\Modules\Listings\Embedding;
 
 use App\Modules\Listings\Models\Listing;
+use App\Shared\Embedding\EmbeddingHash;
 
 /**
  * The one place that decides what text represents a listing for embedding, and the hash that tells whether
@@ -30,7 +31,7 @@ final class ListingEmbeddingText
      */
     public function hash(string $model, string $text): string
     {
-        return hash('sha256', "{$model}\n{$text}");
+        return EmbeddingHash::of($model, $text);
     }
 
     private function words(string $enumValue): string
