@@ -101,14 +101,41 @@ make rag-eval ARGS="--sweep=200:0,400:100,800:100"   # compare chunk sizes and o
 
 ## Agent
 
-An agent loop answers a question by calling tools: `search_listings`, `get_listing`, `compare_listings` and `search_docs`. The model decides which; the loop validates every call against the tool's JSON Schema, allows only the tools of the run, runs them, and ends on the model's structured `final_answer` (listing ids, citations, follow-up questions) after checking in code that every id and citation came from a tool result of that run. Limits (8 model calls, a token budget, a timeout) end a run with a stop cause and a fallback answer. There is no endpoint and no stored conversation yet, and **no real model**: `LLM_PROVIDER=fake`, so the loop is exercised with scripted model turns.
+An agent loop answers a question by calling tools: `search_listings`, `get_listing`, `compare_listings`, `search_docs` and `create_dealer_lead`. The model decides which; the loop validates every call against the tool's JSON Schema, allows only the tools of the run, runs them, and ends on the model's structured `final_answer` (listing ids, citations, follow-up questions) after checking in code that every id and citation came from a tool result of that run. Limits (8 model calls, a token budget, a timeout) end a run with a stop cause and a fallback answer. Conversations are stored in PostgreSQL and continued by their id (`POST /api/v1/chat`). `create_dealer_lead` only proposes a request to a dealer: a lead is created only when the user confirms it with a call of their own, never because the model or a chat message says so. There is **no real model**: `LLM_PROVIDER=fake` (scripted turns, the default) or `rule_based`, a mock that picks tools by keywords and understands no language.
 
 ```sh
-make evals                                   # 18 cases on recorded model turns, real tools, real rows; a separate group, not part of make test
+make evals                                   # 23 cases on recorded model turns, real tools, real rows; a separate group, not part of make test
 make evals ARGS="--filter=step-limit"
 ```
 
 The evals check the loop, the tools, the validation, the limits and the grounding. They say nothing about how well a model chooses tools or answers. The loop, the tool contract, the trust boundary for tool output and the evals: [docs/agent.md](docs/agent.md).
+
+### Trying the chat without a model
+
+`LLM_PROVIDER=rule_based` is a deterministic stand-in (ADR 0059, class `RuleBasedLlmClient`): it is a mock, not a model. It reads English keywords and numbers (a policy word gives `search_docs`; contact, book or reserve with `listing <id>` and an email gives `create_dealer_lead`; compare with ids gives `compare_listings`; a bare id gives `get_listing`; anything else is a listing search) and answers with what the tools returned. It lets you walk the HTTP flow, the storage and the confirmation by hand. The variable goes into the committed environment file of the environment, edited by the developer (`LLM_PROVIDER=rule_based`), then `make up`. It needs listings and documents (`make seed`, `make seed-docs`, `make index-docs`) and the migrations (`make artisan CMD="migrate"`).
+
+```sh
+B=http://127.0.0.1:8080/api/v1
+# 1. ask: a conversation is created, its id is the only credential
+curl -s $B/chat -H 'Content-Type: application/json' -d '{"message":"family SUV with all-wheel drive"}'
+#    -> {"conversation_id":"<id>","answer":"Listings found: #18027 ...","listing_ids":[18027,...],"pending_action":null,...}
+# 2. follow up on an id the answer returned (the id must have been returned by a tool in this conversation)
+curl -s $B/chat -H 'Content-Type: application/json' -d '{"conversation_id":"<id>","message":"listing 18027"}'
+# 3. a dealer-policy question: the answer carries citations
+curl -s $B/chat -H 'Content-Type: application/json' -d '{"conversation_id":"<id>","message":"What is the powertrain warranty?"}'
+# 4. propose a request to the dealer: the response carries a pending_action, and no lead exists yet
+curl -s $B/chat -H 'Content-Type: application/json' -d '{"conversation_id":"<id>","message":"Please contact the dealer about listing 18027, name Jane Buyer, email jane.buyer@example.com"}'
+#    -> "pending_action":{"id":"<action>","type":"create_dealer_lead","summary":"Send a request about ...","expires_at":"..."}
+# 5. saying "yes" in the chat creates nothing
+curl -s $B/chat -H 'Content-Type: application/json' -d '{"conversation_id":"<id>","message":"yes, confirm"}'
+# 6. the user's call creates the lead; 7. a repeat answers the same and creates nothing more
+curl -s -X POST $B/chat/<id>/actions/<action>/confirm      # {"id":"<action>","type":"create_dealer_lead","status":"confirmed","lead_id":1}
+curl -s -X POST $B/chat/<id>/actions/<action>/confirm
+# 8. restore the session: user messages and answers, no tool payloads
+curl -s $B/chat/<id>
+```
+
+`POST .../decline` refuses the request instead. An action expires after 15 minutes (410) and a listing sold in the meantime gives 409. The walk-through was run on the local stack with the mock; the contact details of a request are stored (the conversation, the pending action, the lead) and not written to logs, see [docs/agent.md](docs/agent.md).
 
 Environments and secrets: [envs/README.md](envs/README.md). Architecture: [docs/architecture.md](docs/architecture.md). `make help` lists all targets.
 
