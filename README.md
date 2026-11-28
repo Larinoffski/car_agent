@@ -58,6 +58,19 @@ curl http://127.0.0.1:8080/api/v1/listings/1
 
 Filters: `make`, `model`, `year_min`, `year_max`, `price_min`, `price_max` (in cents), `mileage_max` (km), `body_type`, `transmission`, `fuel_type`, `dealer_id`. Sorts: `newest` (default), `price_asc`, `price_desc`. Errors are JSON: 422 with field errors for bad input, 404 for an unknown id. Details: [docs/architecture.md](docs/architecture.md).
 
+### Embeddings and vector search
+
+Listings are embedded by a backfill command (the fake, lexical embedder by default); the search endpoint embeds the query and returns the closest active listings with a `score`.
+
+```sh
+make embed ARGS="--sync"                    # embed listings whose embedding is missing or stale; add --all to redo everything
+make embed                                  # or queue the batches (needs a worker: make artisan CMD="queue:work --stop-when-empty")
+curl 'http://127.0.0.1:8080/api/v1/listings/search?q=family+hybrid+all-wheel+drive&make=Toyota&body_type=suv&limit=5'
+make artisan CMD="listings:vector-benchmark --queries=100"   # HNSW recall, latency and index build cost
+```
+
+`q` is required (1 to 200 characters), `limit` defaults to 10 (at most 50); the filters are `make`, `model`, `body_type`, `transmission`, `fuel_type` and `dealer_id`. How it works and the measured numbers: [docs/vector-search.md](docs/vector-search.md).
+
 Environments and secrets: [envs/README.md](envs/README.md). Architecture: [docs/architecture.md](docs/architecture.md). `make help` lists all targets.
 
 ## Project structure
