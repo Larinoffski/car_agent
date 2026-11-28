@@ -24,6 +24,9 @@ class AppServiceProvider extends ServiceProvider
     {
         // Stateless: the closure reads config and the request on every call, so nothing sticks to an Octane worker.
         // The counters live in the cache store (the database by default).
+        // Both search endpoints run the embedder and an index scan per call, so they share the allowance but not the
+        // counter: a client that has used up one can still call the other.
         RateLimiter::for('listing-search', fn (Request $request): Limit => Limit::perMinute(config()->integer('vector.search.rate_limit_per_minute'))->by((string) $request->ip()));
+        RateLimiter::for('knowledge-search', fn (Request $request): Limit => Limit::perMinute(config()->integer('vector.search.rate_limit_per_minute'))->by((string) $request->ip()));
     }
 }
