@@ -4,6 +4,7 @@ namespace App\Shared\VectorStore;
 
 use Illuminate\Database\Connection;
 use Illuminate\Database\DatabaseManager;
+use Illuminate\Database\QueryException;
 use InvalidArgumentException;
 use RuntimeException;
 
@@ -24,10 +25,11 @@ final class PgvectorStore implements VectorStore
     {
         ['table' => $table, 'key' => $keyColumn, 'column' => $column] = $this->collection($collection);
 
-        $updated = $this->db()->update(
+        $literal = $this->literal($vector);
+        $updated = $this->guardDimensions(count($vector), fn (): int => $this->db()->update(
             "UPDATE {$this->wrap($table)} SET {$this->wrap($column)} = ?::vector WHERE {$this->wrap($keyColumn)} = ?",
-            [$this->literal($vector), $key],
-        );
+            [$literal, $key],
+        ));
 
         if ($updated === 0) {
             throw new RuntimeException("No row [{$key}] in [{$table}] to store a vector for.");
@@ -60,12 +62,12 @@ final class PgvectorStore implements VectorStore
         $bindings[] = $literal;
         $bindings[] = $limit;
 
-        $rows = $this->db()->select(
+        $rows = $this->guardDimensions(count($vector), fn (): array => $this->db()->select(
             "SELECT {$this->wrap($keyColumn)}::text AS key, 1 - ({$embedding} <=> ?::vector) AS score "
             ."FROM {$this->wrap($table)} WHERE ".implode(' AND ', $where)
             ." ORDER BY {$embedding} <=> ?::vector LIMIT ?",
             $bindings,
-        );
+        ));
 
         $matches = [];
         foreach ($rows as $row) {
@@ -100,10 +102,45 @@ final class PgvectorStore implements VectorStore
     }
 
     /**
+     * Runs a query and turns pgvector's dimension error into an InvalidArgumentException.
+     *
+     * @template T
+     *
+     * @param  callable(): T  $query
+     * @return T
+     */
+    private function guardDimensions(int $given, callable $query): mixed
+    {
+        try {
+            return $query();
+        } catch (QueryException $e) {
+            if (str_contains($e->getMessage(), 'dimensions')) {
+                throw new InvalidArgumentException("The vector has {$given} dimensions, which does not match the column.", 0, $e);
+            }
+
+            throw $e;
+        }
+    }
+
+    /**
+     * Cosine distance is undefined (NaN) for a zero vector, so such input is rejected here, not stored.
+     *
      * @param  list<float>  $vector
      */
     private function literal(array $vector): string
     {
+        if ($vector === []) {
+            throw new InvalidArgumentException('The vector is empty.');
+        }
+        foreach ($vector as $value) {
+            if (! is_finite($value)) {
+                throw new InvalidArgumentException('The vector contains NaN or infinity.');
+            }
+        }
+        if (array_filter($vector, static fn (float $value): bool => $value !== 0.0) === []) {
+            throw new InvalidArgumentException('The vector is all zeros: its cosine distance is undefined.');
+        }
+
         return '['.implode(',', $vector).']';
     }
 }

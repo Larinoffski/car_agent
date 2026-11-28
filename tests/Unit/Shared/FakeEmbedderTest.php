@@ -45,3 +45,9 @@ it('puts texts sharing words closer than unrelated ones', function () {
 
     expect(cosine($query, $similar))->toBeGreaterThan(cosine($query, $unrelated));
 });
+
+it('returns a zero vector for a text without tokens', function (string $text) {
+    $vector = (new FakeEmbedder(8))->embed([$text])[0];
+
+    expect($vector)->toBe(array_fill(0, 8, 0.0));
+})->with(['empty' => [''], 'punctuation only' => ['!?, -']]);
