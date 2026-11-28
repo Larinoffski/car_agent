@@ -240,6 +240,11 @@ app(FakeLlmClient::class)->requests();   // what the loop sent
 
 Each run writes one log line, `Agent run finished.`, with the stop cause, steps, tokens, the names of the tools called, grounding violations, duration, model and prompt version.
 
+## Open points
+
+- **Consecutive user-role messages.** The stored transcript can contain several user-role messages in a row: the tool result of `final_answer` ("Answer recorded."), an `[action outcome]` notice written between turns, then the next user text. `FakeLlmClient` and the rule-based client do not care, but the real adapters (`AnthropicLlmClient`, `OpenAiLlmClient`, both stubs now) must merge consecutive messages of one role when they map an `LlmRequest` to a provider request, where the API requires alternating roles. Not implemented: the stored transcript stays exact so that a replay is the request the model saw, and the merge belongs to the mapping.
+- The real clients, and therefore everything said above about how a model behaves, are not built or measured (see the top of this file).
+
 ## The rule-based stand-in model
 
 Decision: ADR 0059. `LLM_PROVIDER=rule_based` binds `RuleBasedLlmClient` (resolving it throws when the environment is `production`), **a mock and not a model**: it understands no language. It looks for English keywords and numbers in the last user message with regular expressions and asks for one tool call: contact, book or reserve with `listing <id>` and an email gives `create_dealer_lead`; compare with two to four ids gives `compare_listings`; a policy word (warranty, financing, trade-in, service, return) gives `search_docs`; a message that is just a listing id gives `get_listing`; anything else gives `search_listings` with the text. After the tool results of the turn it calls `final_answer` with a text that lists what the tools returned and the ids and citations in those results. It exists so that the HTTP flow, the storage, the grounding and the confirmation can be shown end to end without a key; it says nothing about a real model, and the evals do not use it. The default stays `fake`. The variable goes into the container environment: for a committed environment, into its committed environment file, edited by the developer (the README has a walk-through).
