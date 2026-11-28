@@ -38,7 +38,7 @@ class Listing extends Model
     /** @use HasFactory<ListingFactory> */
     use HasFactory;
 
-    /** Every column but `embedding`: a 256-dimension vector is several KB of text that no read path shows. */
+    /** Every column but `embedding` and `search_vector`: a 256-dimension vector is several KB of text and the tsvector a copy of the text, and no read path shows either. */
     private const array COLUMNS_WITHOUT_EMBEDDING = [
         'id', 'dealer_id', 'make', 'model', 'year', 'mileage_km', 'price_cents', 'body_type', 'transmission',
         'fuel_type', 'title', 'description', 'status', 'embedding_model', 'embedding_hash', 'embedded_at',

@@ -20,12 +20,12 @@ function listingSelectsDuring(Closure $callback): array
     return $selects;
 }
 
-it('selects every column but the embedding', function () {
+it('selects every column but the embedding and the search vector', function () {
     $all = Schema::getColumnListing('listings');
     $selected = Listing::query()->withoutEmbedding()->getQuery()->columns;
 
-    expect($selected)->not->toContain('embedding')
-        ->and([...$selected, 'embedding'])->toEqualCanonicalizing($all);
+    expect($selected)->not->toContain('embedding')->not->toContain('search_vector')
+        ->and([...$selected, 'embedding', 'search_vector'])->toEqualCanonicalizing($all);
 });
 
 it('does not fetch the vector on the list, show and search paths', function (string $uri) {
