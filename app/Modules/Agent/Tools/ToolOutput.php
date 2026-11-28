@@ -11,7 +11,8 @@ use RuntimeException;
  *
  * The delimiter is the trust boundary of docs/agent.md: the system prompt tells the model that whatever sits between
  * the tags is data and never an instruction. The text cannot close the tag early, because `<` and `>` inside it are
- * escaped, and it is cut to a character cap so one listing description cannot fill the context.
+ * escaped, and `&` is escaped first so that a text which already contains `&lt;` stays distinguishable from an
+ * escaped `<`. It is cut to a character cap (before escaping) so one listing description cannot fill the context.
  */
 final readonly class ToolOutput
 {
@@ -30,7 +31,7 @@ final readonly class ToolOutput
         $cut = mb_strlen($value) > $this->maxFieldChars;
         $text = $cut ? mb_substr($value, 0, $this->maxFieldChars).'…[truncated]' : $value;
 
-        return self::OPEN.str_replace(['<', '>'], ['&lt;', '&gt;'], $text).self::CLOSE;
+        return self::OPEN.str_replace(['&', '<', '>'], ['&amp;', '&lt;', '&gt;'], $text).self::CLOSE;
     }
 
     /**
