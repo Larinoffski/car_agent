@@ -42,7 +42,19 @@ it('returns passages with their citations and says in meta.mode that it answered
         ->and($response->json('data.0.citation'))->toBe([
             'document_id' => $document->id, 'document_title' => 'Warranty guide', 'dealer_id' => $document->dealer_id,
             'topic' => 'warranty', 'chunk_position' => 0, 'start_offset' => 0, 'end_offset' => 38,
+            'content_hash' => hash('sha256', 'The zephyr engine has a long warranty.'),
         ]);
+});
+
+it('cites the hash of the body the chunks were cut from, so an edit after indexing is detectable', function () {
+    $document = knowledgeDocument('The zephyr engine has a long warranty.');
+    $indexedHash = hash('sha256', 'The zephyr engine has a long warranty.');
+    DealerDocument::query()->whereKey($document->id)->update(['body' => 'Edited: nothing about the engine is left here.']);
+
+    $citation = $this->getJson('/api/v1/knowledge/search?q=zephyr+engine+warranty')->assertOk()->assertValidResponse(200)->json('data.0.citation');
+    $currentHash = hash('sha256', (string) DB::table('dealer_documents')->where('id', $document->id)->value('body'));
+
+    expect($citation['content_hash'])->toBe($indexedHash)->not->toBe($currentHash);
 });
 
 it('cites offsets that reproduce every returned passage from the stored body', function () {
