@@ -23,6 +23,17 @@ curl -i http://127.0.0.1:8080/up
 
 In both cases nginx is the entry point on port 8080. Under FrankenPHP the development target restarts the Octane worker after every request, so the first request after a code edit may still run the previous code (ADR 0030). Both runtimes share the image name `car_agent-app`, so switching back to php-fpm takes `make build` and `make up` without the variable.
 
+### Optional services and switchable drivers
+
+The first `make up` starts only the application, nginx, PostgreSQL and Swagger UI. Redis, Horizon and RabbitMQ are compose profiles, enabled through `COMPOSE_PROFILES`; a driver is switched by one environment variable (the full table is in [docs/architecture.md](docs/architecture.md), ADR 0022).
+
+```sh
+make up COMPOSE_PROFILES=redis,rabbitmq      # start the optional services too
+make up COMPOSE_PROFILES=rabbitmq            # or only one profile
+```
+
+A profile only starts the service. To use it, select the driver, for example `EVENT_BUS_DRIVER=rabbitmq` (domain events through RabbitMQ), `QUEUE_CONNECTION=redis` (jobs through Redis, processed by the `horizon` service) or `CACHE_STORE=redis`. Set the variable in the container environment, for example in `envs/secrets/local.env` while trying it out; the committed env files stay as they are. `LLM_PROVIDER`, `EMBEDDING_PROVIDER` and `VECTOR_STORE` default to `fake`, `fake` and `pgvector`; the other options are stubs that throw `DriverNotImplemented` naming the driver. RabbitMQ management UI: http://127.0.0.1:15673 (user and password from `envs/mock.env`, or from your secrets file).
+
 Environments and secrets: [envs/README.md](envs/README.md). Architecture: [docs/architecture.md](docs/architecture.md). `make help` lists all targets.
 
 ## Project structure
