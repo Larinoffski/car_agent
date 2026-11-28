@@ -92,11 +92,12 @@ final readonly class AgentLoop
                 return $this->answered($run, $finalUse, $uses);
             }
 
-            if (($cause = $this->limitHit($run)) !== null) {
-                return $this->stopped($run, $cause, $uses);
-            }
-
+            // The limits are checked before every tool is run, not once per response: a slow tool must not let the
+            // rest of the response run past the wall clock. What is not run is answered as not run, in the same user
+            // message, so the transcript stays well formed.
             $results = [];
+            $executed = 0;
+            $cause = null;
             foreach ($uses as $use) {
                 if ($use->name === FinalAnswerSchema::TOOL_NAME) {
                     $this->logger->info('The model sent an invalid final answer.', ['errors' => $finalErrors]);
@@ -105,13 +106,21 @@ final readonly class AgentLoop
                     continue;
                 }
 
-                $call = $this->executor->execute($use, $allowedTools);
-                $run->toolCalls[] = $call;
-                $results[] = $this->block($use->id, $call->result);
+                $cause ??= $this->limitHit($run);
+                if ($cause !== null) {
+                    $results[] = $this->block($use->id, ToolResult::error("Not run: the run ended ({$cause->value})."));
+                } elseif ($executed >= $this->settings->maxToolCallsPerStep) {
+                    $results[] = $this->block($use->id, ToolResult::error("Not run: at most {$this->settings->maxToolCallsPerStep} tool calls are run per response. Ask for the rest in the next response."));
+                } else {
+                    $call = $this->executor->execute($use, $allowedTools);
+                    $run->toolCalls[] = $call;
+                    $results[] = $this->block($use->id, $call->result);
+                    $executed++;
+                }
             }
             $run->add(new Message(Role::User, $results));
 
-            if (($cause = $this->limitHit($run)) !== null) {
+            if (($cause ??= $this->limitHit($run)) !== null) {
                 return $this->stopped($run, $cause);
             }
         }
@@ -164,7 +173,7 @@ final readonly class AgentLoop
         )));
 
         if ($text === '') {
-            return $this->stopped($run, StopCause::Completed);
+            return $this->stopped($run, StopCause::EmptyResponse);
         }
 
         return $this->finished($run, StopCause::Completed, new FinalAnswer($text), [], plainText: true);

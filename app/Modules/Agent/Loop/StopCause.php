@@ -22,6 +22,9 @@ enum StopCause: string
     /** A model call was cut off by its output limit. */
     case MaxTokens = 'max_tokens';
 
+    /** The model answered with neither text nor a tool use. */
+    case EmptyResponse = 'empty_response';
+
     /** The LlmClient threw. */
     case ProviderError = 'provider_error';
 }

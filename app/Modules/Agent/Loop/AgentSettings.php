@@ -13,6 +13,7 @@ final readonly class AgentSettings
         public int $maxSteps,
         public int $tokenBudget,
         public float $timeoutSeconds,
+        public int $maxToolCallsPerStep,
     ) {}
 
     public static function fromConfig(): self
@@ -23,6 +24,7 @@ final readonly class AgentSettings
             config()->integer('agent.limits.max_steps'),
             config()->integer('agent.limits.token_budget'),
             config()->float('agent.limits.timeout_seconds'),
+            config()->integer('agent.limits.max_tool_calls_per_step'),
         );
     }
 }
