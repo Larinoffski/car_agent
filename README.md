@@ -23,6 +23,10 @@ curl -i http://127.0.0.1:8080/up
 
 In both cases nginx is the entry point on port 8080. Under FrankenPHP the development target restarts the Octane worker after every request, so the first request after a code edit may still run the previous code (ADR 0030). Both runtimes share the image name `car_agent-app`, so switching back to php-fpm takes `make build` and `make up` without the variable.
 
+Both runtimes behind nginx are checked by `make smoke`: it requests `GET /up` through nginx from inside the compose network, so it also works with `ENV=test`, where no host port is published, and fails unless the answer is 200. The stack must be up. CI runs it for `fpm` and `frankenphp`.
+
+In the dev containers the application and every `make` command run with the uid and gid of the host user who owns the checkout (the Makefile exports `HOST_UID` and `HOST_GID`, ADR 0035). On Linux that keeps `storage/`, `bootstrap/cache` and the files written by `make composer` owned by you. Always go through `make`: `docker compose` called directly lacks those variables.
+
 ### Optional services and switchable drivers
 
 The first `make up` starts only the application, nginx, PostgreSQL and Swagger UI. Redis, Horizon and RabbitMQ are compose profiles, enabled through `COMPOSE_PROFILES`; a driver is switched by one environment variable (the full table is in [docs/architecture.md](docs/architecture.md), ADR 0022).
@@ -45,6 +49,7 @@ TBD
 ```sh
 make test                          # all tests; the stack must be up
 make test ARGS="--filter=Health"   # tests matching a name
+make smoke                         # GET /up through nginx must answer 200
 ```
 
 ```sh

@@ -49,7 +49,8 @@ TODO
 |---|---|---|
 | Code | mounted from host | in the image with `vendor` |
 | Tooling | Xdebug, Composer | no Composer, OPcache without timestamp checks |
-| `frankenphp-*` | `octane:start --max-requests=1`, root (ADR 0030) | `octane:start`, runs as `www-data` |
+| User | the host user's uid and gid, set by the compose overlay (ADR 0035) | `www-data` (the image owns its code) |
+| `frankenphp-*` | `octane:start --max-requests=1` (ADR 0030) | `octane:start` |
 
 The ZTS base comes from the official FrankenPHP image (ADR 0029).
 
@@ -71,6 +72,10 @@ compose.yaml          app, nginx, postgres (healthcheck, pgdata volume, init.sql
 | 8080 | nginx |
 | 8081 | swagger-ui |
 | 5432 | postgres |
+
+Dev containers: `app` and `horizon` run as `${HOST_UID}:${HOST_GID}`, exported by the Makefile from `id -u` and `id -g`, so the files they write into the mounted checkout belong to the host user (ADR 0035). The dev targets set `COMPOSER_HOME=/tmp/composer` and, for FrankenPHP, make `/data` and `/config` writable for that uid. This is why `docker compose` must be called through `make`.
+
+Smoke check: `make smoke` runs `curl` in the `nginx` container against `http://127.0.0.1/up`, so the request goes through nginx and needs no published port; it fails unless the status is 200. CI job `smoke` of `.github/workflows/ci.yml` runs it for both runtimes with `ENV=test`.
 
 Xdebug: off by default, `make up XDEBUG_MODE=debug` turns it on.
 
@@ -117,10 +122,14 @@ car_agent/       └──▶ compose.<env>.yaml env_file          → app conta
 
 Details: [envs/README.md](../envs/README.md).
 
+## Trusted proxies
+
+nginx is the only peer of `app` (the app ports are not published). `bootstrap/app.php` trusts `X-Forwarded-*` only from private address ranges (`10.0.0.0/8`, `172.16.0.0/12`, `192.168.0.0/16`), where every compose network lives: the exact subnet of a compose network is assigned at start, so a single address cannot be configured, and `*` would also trust a client that reached the app directly. A peer outside those ranges has its forwarded headers ignored. Because private peers are trusted, nginx is the edge and overwrites the headers instead of appending to a client-supplied chain: `X-Forwarded-For` is `$remote_addr` and `X-Forwarded-Proto` is `$scheme`, as proxy headers for `frankenphp` and as FastCGI parameters for `fpm`. Without that, a client coming through the Docker gateway (a private address) could set its own address. Behind a load balancer the trusted list and these two lines are the place to change.
+
 ## Data flow
 
 1. A request reaches nginx on port 8080.
-2. nginx passes it to `app`: under `fpm` over FastCGI to php-fpm, always with `public/index.php` as the script; under `frankenphp` as an HTTP request to Octane on port 8000.
+2. nginx passes it to `app`: under `fpm` over FastCGI to php-fpm, always with `public/index.php` as the script; under `frankenphp` as an HTTP/1.1 request to Octane on port 8000 over a reused connection, with the upstream `Server` header hidden.
 3. Laravel handles it and reads or writes PostgreSQL. Under Octane the application stays booted between requests, so code must not keep per-request state in singletons or static properties (ADR 0022).
 
 Decisions behind this design are recorded in [adr/](adr/).
