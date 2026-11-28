@@ -3,6 +3,7 @@
 namespace App\Modules\Listings;
 
 use App\Modules\Listings\Console\EmbedListingsCommand;
+use App\Modules\Listings\Console\RetrievalEvalCommand;
 use App\Modules\Listings\Console\SeedListingsCommand;
 use App\Modules\Listings\Console\VectorBenchmarkCommand;
 use App\Modules\Listings\Search\FullTextQuery;
@@ -34,6 +35,6 @@ class ListingsServiceProvider extends ServiceProvider
             config()->integer('search.hybrid.rrf_k'),
         ));
 
-        $this->commands([SeedListingsCommand::class, EmbedListingsCommand::class, VectorBenchmarkCommand::class]);
+        $this->commands([SeedListingsCommand::class, EmbedListingsCommand::class, VectorBenchmarkCommand::class, RetrievalEvalCommand::class]);
     }
 }
