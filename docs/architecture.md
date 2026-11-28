@@ -89,7 +89,7 @@ Domain code lives in `app/Modules/<Module>` (ADR 0036); `app/Shared` holds the s
 
 | Module | Contents |
 |---|---|
-| `Listings` | Models `Dealer` and `Listing`, enums (`BodyType`, `Transmission`, `FuelType`, `ListingStatus`, `ListingSort`), `Http` (`ListingController`, `ListingSearchController`, `ListingIndexRequest`, `ListingSearchRequest`, `ListingResource`, `ListingSearchHitResource`, `DealerResource`), `Seeding` (catalogue, generator, seeder), the `listings:seed`, `listings:embed` and `listings:vector-benchmark` commands, `Embedding` (`ListingEmbeddingText`, `EmbeddingBatchResult`), `Jobs` (`EmbedListings`), `Search` (`ListingVectorSearch`, `ListingSearchHit`), `ListingsServiceProvider`. |
+| `Listings` | Models `Dealer` and `Listing`, enums (`BodyType`, `Transmission`, `FuelType`, `ListingStatus`, `ListingSort`), `Http` (`ListingController`, `ListingSearchController`, `ListingIndexRequest`, `ListingSearchRequest`, `ListingResource`, `ListingSearchHitResource`, `DealerResource`), `Seeding` (catalogue, generator, seeder), the `listings:seed`, `listings:embed` and `listings:vector-benchmark` commands, `Embedding` (`ListingEmbeddingText`, `EmbeddingBatchResult`), `Jobs` (`EmbedListings`), `Search` (`ListingSearch`, the entry point; `ListingFullTextSearch`, `ListingVectorSearch`, `ListingHybridSearch`, `FullTextQuery`, `ListingSearchFilters`, `ListingHitLoader`, `ListingSearchHit`), `Retrieval` (golden set, relevance rules, `RetrievalMetrics`), the `listings:retrieval-eval` command, `ListingsServiceProvider`. |
 | `Leads` | Model `Lead` and enum `LeadStatus`; the table only, no endpoints yet. |
 
 Migrations are in `database/migrations`, factories in `database/factories` (`DealerFactory`, `ListingFactory`, `LeadFactory`).
@@ -103,10 +103,10 @@ dealers 1 ──< listings 1 ──< leads
 | Table | Columns |
 |---|---|
 | `dealers` | `id`, `name`, `city`, `province` (`char(2)`), `phone`, `email`, timestamps |
-| `listings` | `id`, `dealer_id` (FK, indexed), `make`, `model`, `year` (`smallint`), `mileage_km` (`integer`, `>= 0`), `price_cents` (`bigint`, `>= 0`, ADR 0040), `body_type`, `transmission`, `fuel_type`, `title`, `description` (`text`), `status` (`active` default, `sold`), `embedding` (`vector(256)`, nullable), `embedding_model`, `embedding_hash` (`char(64)`), `embedded_at` (all nullable), timestamps |
+| `listings` | `id`, `dealer_id` (FK, indexed), `make`, `model`, `year` (`smallint`), `mileage_km` (`integer`, `>= 0`), `price_cents` (`bigint`, `>= 0`, ADR 0040), `body_type`, `transmission`, `fuel_type`, `title`, `description` (`text`), `status` (`active` default, `sold`), `embedding` (`vector(256)`, nullable), `embedding_model`, `embedding_hash` (`char(64)`), `embedded_at` (all nullable), `search_vector` (`tsvector`, generated and stored, ADR 0046), timestamps |
 | `leads` | `id`, `listing_id` (FK, indexed), `contact_name`, `email`, `phone` (nullable), `message` (nullable), `status` (`new` default, `sent`), timestamps |
 
-Enum columns are `varchar` with a check constraint listing the allowed values; the models cast them to backed PHP enums. Foreign keys cascade on delete. Indexes on `listings`: the primary key, `dealer_id`, `(created_at, id)` and `(price_cents, id)` for the cursor orderings (ADR 0039), and the HNSW index `listings_embedding_hnsw` on `embedding` (`vector_cosine_ops`, `m` 16, `ef_construction` 64; ADR 0044). The filter columns (`make`, `model`, `year`, `status`, `body_type`, `transmission`, `fuel_type`, `mileage_km`) are not indexed yet; a later stage adds indexes for them and measures the queries with `EXPLAIN`.
+Enum columns are `varchar` with a check constraint listing the allowed values; the models cast them to backed PHP enums. Foreign keys cascade on delete. Indexes on `listings`: the primary key, `dealer_id`, `(created_at, id)` and `(price_cents, id)` for the cursor orderings (ADR 0039), the HNSW index `listings_embedding_hnsw` on `embedding` (`vector_cosine_ops`, `m` 16, `ef_construction` 64; ADR 0044) and the GIN index `listings_search_vector_gin` on `search_vector`. `search_vector` is generated from the title (weight A), make and model (B) and description (C) with the text search configuration `search.fulltext.config` (`english`, `config/search.php`). The filter columns (`make`, `model`, `year`, `status`, `body_type`, `transmission`, `fuel_type`, `mileage_km`) are not indexed yet; a later stage adds indexes for them and measures the queries with `EXPLAIN`.
 
 ## API
 
@@ -116,7 +116,7 @@ The contract is `openapi/openapi.yaml`; it changes before the code does (ADR 002
 |---|---|---|
 | `api.v1.listings.index` | `GET /api/v1/listings` | Active listings only. Filters `make`, `model`, `year_min`, `year_max`, `price_min`, `price_max` (cents), `mileage_max`, `body_type`, `transmission`, `fuel_type`, `dealer_id`; `sort` = `newest` (default), `price_asc`, `price_desc`; cursor pagination with `cursor` and `per_page` (default 20, 1 to 100), ADR 0039. Validated by `ListingIndexRequest` (422 with field errors). The dealer is embedded and loaded with one extra query, whatever the page size. |
 | `api.v1.listings.show` | `GET /api/v1/listings/{id}` | One listing with its dealer; sold listings included; 404 as JSON for an unknown id. |
-| `api.v1.listings.search` | `GET /api/v1/listings/search` | Vector search: `q` (required, 1 to 200 characters), `limit` (default 10, 1 to 50), filters `make`, `model`, `body_type`, `transmission`, `fuel_type`, `dealer_id`. Active, embedded listings, closest first, each with its dealer and a `score` (cosine similarity, 0 to 1); no pagination. A `q` without letters or digits gives an empty list. Validated by `ListingSearchRequest`. |
+| `api.v1.listings.search` | `GET /api/v1/listings/search` | Text search: `q` (required, 1 to 200 characters), `mode` = `hybrid` (default), `fulltext` or `vector`, `limit` (default 10, 1 to 50), filters `make`, `model`, `body_type`, `transmission`, `fuel_type`, `dealer_id`. Active listings, best first, each with its dealer and a `score` whose meaning depends on the mode (text rank, cosine similarity 0 to 1, or Reciprocal Rank Fusion score); the response has `meta.mode`. No pagination. A `q` without letters or digits gives an empty list. `hybrid` is computed in PostgreSQL and answers 500 under another `VECTOR_STORE` than `pgvector`. Validated by `ListingSearchRequest`. |
 
 Feature tests in `tests/Feature/Api` check every response against the contract (ADR 0041).
 
@@ -127,6 +127,10 @@ Feature tests in `tests/Feature/Api` check every response against the contract (
 ## Embeddings and vector search
 
 `make embed ARGS="--sync"` (`php artisan listings:embed`) embeds listings in batches through the job `EmbedListings`, which skips a listing whose stored `embedding_hash` (SHA-256 over the embedder's model string and the listing text) is still current; `--all` re-embeds everything. There is no observer: embedding is a backfill (ADR 0043). `PgvectorStore::nearest` applies `hnsw.ef_search` and `hnsw.iterative_scan` from `config/vector.php` to every query, scoped to a transaction (ADR 0044); `GET /api/v1/listings/search` is rate limited per client address (limiter `listing-search`, 60 a minute by default). How it works, the measurements and how to repeat them: [vector-search.md](vector-search.md).
+
+## Full-text and hybrid search
+
+`ListingFullTextSearch` ranks active listings by `ts_rank` over `listings.search_vector` (the parser is `search.fulltext.parser`: `websearch` by default, `plain` or `or`), with the same equality filters and the id as the tie-break (ADR 0046). `ListingHybridSearch` runs one SQL statement that takes the top `search.hybrid.candidates` (100) of a full-text list and of a vector list, both filtered, and fuses them with Reciprocal Rank Fusion with `search.hybrid.rrf_k` (60); a query with no full-text terms or a zero embedding is answered from the other list (ADR 0045). `ListingSearch::search($mode, $query, $limit, $filters)` is the entry point for the endpoint and later for the agent tools. Quality of the three modes, measured on a golden set, and the reasoning behind the parameters: [retrieval-eval.md](retrieval-eval.md) (ADR 0047); `make retrieval-eval` repeats it.
 
 ## Swap points
 
@@ -141,6 +145,8 @@ ADR 0022 lists them; one environment variable selects each implementation, code 
 | Embeddings | `EMBEDDING_PROVIDER`, `EMBEDDING_DIMENSIONS` | `fake`, 256 | `openai` (stub) | `App\Shared\Embedding\Embedder`, `config/embedding.php` |
 | LLM | `LLM_PROVIDER` | `fake` | `anthropic`, `openai` (stubs) | `App\Shared\Llm\LlmClient`, `config/llm.php` |
 | Domain events | `EVENT_BUS_DRIVER` | `log` | `rabbitmq` (profile `rabbitmq`) | `App\Shared\Events\EventBus`, `config/eventbus.php` |
+
+Hybrid search is the exception to the vector store swap point: it reads the pgvector column in its own SQL and refuses to run under another `VECTOR_STORE` (ADR 0045); full-text search over listings is PostgreSQL, not Scout (ADR 0046).
 
 A driver is switched by setting its variable in the committed `envs/<env>.env` (non-secret configuration, ADR 0010); the secrets file holds only secrets.
 

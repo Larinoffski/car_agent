@@ -15,7 +15,7 @@ return [
     */
     'fulltext' => [
         'config' => 'english',
-        'parser' => env('SEARCH_FULLTEXT_PARSER', 'or'),
+        'parser' => env('SEARCH_FULLTEXT_PARSER', 'websearch'),
     ],
 
     /*
@@ -23,7 +23,7 @@ return [
     | Reciprocal Rank Fusion score = sum of 1 / (rrf_k + rank). The values are chosen in docs/retrieval-eval.md.
     */
     'hybrid' => [
-        'candidates' => (int) env('SEARCH_HYBRID_CANDIDATES', 50),
+        'candidates' => (int) env('SEARCH_HYBRID_CANDIDATES', 100),
         'rrf_k' => (int) env('SEARCH_HYBRID_RRF_K', 60),
     ],
 
