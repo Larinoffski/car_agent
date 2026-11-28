@@ -5,7 +5,7 @@ use App\Modules\Listings\Models\Listing;
 use Illuminate\Support\Facades\DB;
 use Spectator\Spectator;
 
-// runEmbed() comes from EmbedListingsJobTest.php.
+// runEmbed() comes from EmbedListingsJobTest.php. These tests pin mode=vector; the other modes are in SearchModesTest.php.
 
 /**
  * @param  array<string, mixed>  $attributes
@@ -29,7 +29,7 @@ it('returns the closest listings first, each with its dealer and a score', funct
     $best = searchable('zephyr quasar nebula');
     searchable('delta echo foxtrot');
 
-    $response = $this->getJson('/api/v1/listings/search?q=zephyr+quasar')
+    $response = $this->getJson('/api/v1/listings/search?mode=vector&q=zephyr+quasar')
         ->assertOk()
         ->assertValidResponse(200);
 
@@ -43,14 +43,14 @@ it('returns active listings only', function () {
     $active = searchable('zephyr quasar');
     searchable('zephyr quasar nebula', ['status' => 'sold']);
 
-    expect(searchIds('/api/v1/listings/search?q=zephyr+quasar+nebula'))->toBe([$active->id]);
+    expect(searchIds('/api/v1/listings/search?mode=vector&q=zephyr+quasar+nebula'))->toBe([$active->id]);
 });
 
 it('applies each filter', function (string $filter, mixed $match, mixed $other, string $value) {
     $wanted = searchable('zephyr quasar', [$filter => $match]);
     searchable('zephyr quasar', [$filter => $other]);
 
-    expect(searchIds("/api/v1/listings/search?q=zephyr+quasar&{$filter}={$value}"))->toBe([$wanted->id]);
+    expect(searchIds("/api/v1/listings/search?mode=vector&q=zephyr+quasar&{$filter}={$value}"))->toBe([$wanted->id]);
 })->with([
     'make' => ['make', 'Toyota', 'Honda', 'Toyota'],
     'model' => ['model', 'RAV4', 'Civic', 'RAV4'],
@@ -64,7 +64,7 @@ it('filters by dealer', function () {
     $wanted = searchable('zephyr quasar', ['dealer_id' => $one->id]);
     searchable('zephyr quasar', ['dealer_id' => $two->id]);
 
-    expect(searchIds("/api/v1/listings/search?q=zephyr+quasar&dealer_id={$one->id}"))->toBe([$wanted->id]);
+    expect(searchIds("/api/v1/listings/search?mode=vector&q=zephyr+quasar&dealer_id={$one->id}"))->toBe([$wanted->id]);
 });
 
 it('returns ten listings by default and honours limit', function () {
@@ -72,18 +72,18 @@ it('returns ten listings by default and honours limit', function () {
         searchable("zephyr quasar number{$i}");
     }
 
-    expect(searchIds('/api/v1/listings/search?q=zephyr+quasar'))->toHaveCount(10)
-        ->and(searchIds('/api/v1/listings/search?q=zephyr+quasar&limit=3'))->toHaveCount(3)
-        ->and(searchIds('/api/v1/listings/search?q=zephyr+quasar&limit=50'))->toHaveCount(12);
+    expect(searchIds('/api/v1/listings/search?mode=vector&q=zephyr+quasar'))->toHaveCount(10)
+        ->and(searchIds('/api/v1/listings/search?mode=vector&q=zephyr+quasar&limit=3'))->toHaveCount(3)
+        ->and(searchIds('/api/v1/listings/search?mode=vector&q=zephyr+quasar&limit=50'))->toHaveCount(12);
 });
 
 it('answers a query without word tokens with an empty list', function () {
     searchable('zephyr quasar');
 
-    $this->getJson('/api/v1/listings/search?q=!!!')
+    $this->getJson('/api/v1/listings/search?mode=vector&q=!!!')
         ->assertOk()
         ->assertValidResponse(200)
-        ->assertExactJson(['data' => []]);
+        ->assertExactJson(['data' => [], 'meta' => ['mode' => 'vector']]);
 });
 
 it('runs the same number of queries whatever the number of hits', function () {
@@ -94,7 +94,7 @@ it('runs the same number of queries whatever the number of hits', function () {
         }
         DB::flushQueryLog();
         DB::enableQueryLog();
-        $this->getJson('/api/v1/listings/search?q=zephyr+quasar&limit=50')->assertOk();
+        $this->getJson('/api/v1/listings/search?mode=vector&q=zephyr+quasar&limit=50')->assertOk();
 
         return count(DB::getQueryLog());
     };

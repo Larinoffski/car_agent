@@ -5,15 +5,16 @@ namespace App\Modules\Listings\Http\Controllers;
 use App\Http\Controllers\Controller;
 use App\Modules\Listings\Enums\BodyType;
 use App\Modules\Listings\Enums\FuelType;
+use App\Modules\Listings\Enums\SearchMode;
 use App\Modules\Listings\Enums\Transmission;
 use App\Modules\Listings\Http\Requests\ListingSearchRequest;
 use App\Modules\Listings\Http\Resources\ListingSearchHitResource;
-use App\Modules\Listings\Search\ListingVectorSearch;
+use App\Modules\Listings\Search\ListingSearch;
 use Illuminate\Http\Resources\Json\AnonymousResourceCollection;
 
 class ListingSearchController extends Controller
 {
-    public function __invoke(ListingSearchRequest $request, ListingVectorSearch $search): AnonymousResourceCollection
+    public function __invoke(ListingSearchRequest $request, ListingSearch $search): AnonymousResourceCollection
     {
         $filters = array_filter([
             'make' => $request->filled('make') ? $request->string('make')->toString() : null,
@@ -24,12 +25,15 @@ class ListingSearchController extends Controller
             'dealer_id' => $request->filled('dealer_id') ? $request->integer('dealer_id') : null,
         ], static fn (string|int|null $value): bool => $value !== null);
 
+        $mode = $request->enum('mode', SearchMode::class) ?? SearchMode::Hybrid;
+
         $hits = $search->search(
+            $mode,
             $request->string('q')->toString(),
             $request->filled('limit') ? $request->integer('limit') : 10,
             $filters,
         );
 
-        return ListingSearchHitResource::collection($hits);
+        return ListingSearchHitResource::collection($hits)->additional(['meta' => ['mode' => $mode->value]]);
     }
 }

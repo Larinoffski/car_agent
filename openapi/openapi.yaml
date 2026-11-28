@@ -103,14 +103,26 @@ paths:
           $ref: "#/components/responses/ServerError"
   /api/v1/listings/search:
     get:
-      summary: Search active listings by meaning of a text query
+      summary: Search active listings by a text query
       description: |
-        Embeds `q` and returns the active listings whose embedding is closest to it by cosine similarity, closest
-        first, each with its dealer embedded and a `score`. There is no pagination: the response holds at most
-        `limit` listings. Listings that are not embedded yet are not found. Filters are optional, exact and
-        combine with AND. A `q` without any letter or digit has no meaning to match and gives an empty `data`.
-        Every call embeds the query and scans the index, so the endpoint is rate limited per client address
-        (60 requests a minute by default): beyond that it answers 429 with a `Retry-After` header.
+        Returns the active listings that best match the text `q`, best first, each with its dealer embedded and a
+        `score`. `mode` chooses how they are matched:
+
+        - `fulltext`: PostgreSQL full-text search over the title, make, model and description (English stemming,
+          the title weighs most). `score` is the text rank (`ts_rank`).
+        - `vector`: the query is embedded and the listings whose embedding is closest by cosine similarity are
+          returned; listings that are not embedded yet are not found. `score` is the cosine similarity, 0 to 1.
+        - `hybrid` (the default): the best matches of both lists are fused with Reciprocal Rank Fusion. `score` is
+          the fused rank score, the sum of `1 / (k + rank)` over the lists the listing is in (`k` is 60 by
+          default), so it is small (at most `2 / (k + 1)`).
+
+        Scores are comparable within one response only, never between modes. The mode that answered is returned
+        in `meta.mode`. There is no pagination: the response holds at most `limit` listings. Filters are optional,
+        exact and combine with AND, in every mode. A `q` without any letter or digit has nothing to match and
+        gives an empty `data`. Every call runs a query (and, but for `fulltext`, the embedder), so the endpoint is
+        rate limited per client address (60 requests a minute by default): beyond that it answers 429 with a
+        `Retry-After` header. `hybrid` is computed in PostgreSQL: with another vector store than `pgvector` it
+        answers 500.
       operationId: searchListings
       tags: [Listings]
       parameters:
@@ -120,6 +132,10 @@ paths:
           description: Free text. Must not contain a NUL byte and must be valid UTF-8.
           schema: { type: string, minLength: 1, maxLength: 200 }
           example: family SUV with all-wheel drive and a hybrid engine
+        - name: mode
+          in: query
+          description: How the listings are matched; see the description of the operation.
+          schema: { $ref: "#/components/schemas/SearchMode" }
         - name: limit
           in: query
           schema: { type: integer, minimum: 1, maximum: 50, default: 10 }
@@ -147,16 +163,21 @@ paths:
           schema: { type: integer, minimum: 1 }
       responses:
         "200":
-          description: The closest listings, closest first.
+          description: The best matches, best first.
           content:
             application/json:
               schema:
                 type: object
-                required: [data]
+                required: [data, meta]
                 properties:
                   data:
                     type: array
                     items: { $ref: "#/components/schemas/ListingHit" }
+                  meta:
+                    type: object
+                    required: [mode]
+                    properties:
+                      mode: { $ref: "#/components/schemas/SearchMode" }
         "422":
           description: A query parameter is missing or invalid.
           content:
@@ -287,8 +308,15 @@ components:
         status: { $ref: "#/components/schemas/ListingStatus" }
         created_at: { type: string, format: date-time }
         updated_at: { type: string, format: date-time }
+    SearchMode:
+      type: string
+      enum: [fulltext, vector, hybrid]
+      default: hybrid
+      description: |
+        `fulltext`: PostgreSQL full-text search. `vector`: nearest embeddings by cosine similarity. `hybrid`: both,
+        fused with Reciprocal Rank Fusion.
     ListingHit:
-      description: A listing found by a search, with how close it is to the query.
+      description: A listing found by a search, with how well it matches the query.
       allOf:
         - $ref: "#/components/schemas/Listing"
         - type: object
@@ -297,8 +325,12 @@ components:
             score:
               type: number
               minimum: 0
-              maximum: 1
-              description: Cosine similarity between the query and the listing; 1 is the closest. Negative similarities are reported as 0.
+              description: |
+                How well the listing matches; higher is better, and the meaning depends on the mode of the search.
+                `fulltext`: the text rank (`ts_rank`), positive and not bounded by 1. `vector`: the cosine similarity
+                between the query and the listing, 0 to 1 (a negative similarity is reported as 0). `hybrid`: the
+                Reciprocal Rank Fusion score, the sum of `1 / (k + rank)` over the lists the listing is in, at most
+                `2 / (k + 1)`. Only compare scores within one response.
     ListingPage:
       type: object
       required: [data, links, meta]
