@@ -34,7 +34,12 @@ class SharedServiceProvider extends ServiceProvider
     public function register(): void
     {
         $this->app->singleton(VectorStore::class, fn (Application $app): VectorStore => match (self::setting('vector.store')) {
-            'pgvector' => new PgvectorStore($app->make('db'), self::collections()),
+            'pgvector' => new PgvectorStore(
+                $app->make('db'),
+                self::collections(),
+                config()->integer('vector.pgvector.ef_search'),
+                config()->string('vector.pgvector.iterative_scan'),
+            ),
             'elasticsearch' => new ElasticsearchVectorStore,
             'qdrant' => new QdrantVectorStore,
             default => self::unknown('VECTOR_STORE'),

@@ -82,7 +82,8 @@ it('uses the current connection after a purge, not the one it was resolved with'
 
         $store->nearest('conn', [1.0, 0.0, 0.0], 1);
 
-        expect($current->getQueryLog())->toHaveCount(1);
+        // The scan settings and the search itself, both on the connection the manager hands out now.
+        expect($current->getQueryLog())->toHaveCount(2);
     } finally {
         DB::statement('DROP TABLE IF EXISTS vector_items_conn');
     }

@@ -13,13 +13,23 @@ use RuntimeException;
  */
 final class PgvectorStore implements VectorStore
 {
+    private const array ITERATIVE_SCAN_MODES = ['off', 'relaxed_order', 'strict_order'];
+
     /**
      * @param  array<string, array{table: string, key: string, column: string}>  $collections
+     * @param  int  $efSearch  hnsw.ef_search: candidates kept by one index scan; the defaults are pgvector's own.
+     * @param  string  $iterativeScan  hnsw.iterative_scan: whether the scan continues when a filter leaves fewer than LIMIT rows.
      */
     public function __construct(
         private readonly DatabaseManager $database,
         private readonly array $collections,
-    ) {}
+        private readonly int $efSearch = 40,
+        private readonly string $iterativeScan = 'off',
+    ) {
+        if (! in_array($iterativeScan, self::ITERATIVE_SCAN_MODES, true)) {
+            throw new InvalidArgumentException("Unknown iterative scan mode [{$iterativeScan}]; use one of: ".implode(', ', self::ITERATIVE_SCAN_MODES).'.');
+        }
+    }
 
     public function upsert(string $collection, string $key, array $vector): void
     {
@@ -62,12 +72,19 @@ final class PgvectorStore implements VectorStore
         $bindings[] = $literal;
         $bindings[] = $limit;
 
-        $rows = $this->guardDimensions(count($vector), fn (): array => $this->db()->select(
-            "SELECT {$this->wrap($keyColumn)}::text AS key, 1 - ({$embedding} <=> ?::vector) AS score "
-            ."FROM {$this->wrap($table)} WHERE ".implode(' AND ', $where)
-            ." ORDER BY {$embedding} <=> ?::vector LIMIT ?",
-            $bindings,
-        ));
+        // An HNSW scan filters after it collects candidates, so a selective filter can leave fewer than LIMIT
+        // rows. The scan settings are set per query with set_config(..., true): transaction-local, so they
+        // never reach the next user of a pooled or long-lived connection.
+        $rows = $this->guardDimensions(count($vector), fn (): array => $this->db()->transaction(function (Connection $db) use ($table, $keyColumn, $embedding, $where, $bindings): array {
+            $db->select("SELECT set_config('hnsw.ef_search', ?, true), set_config('hnsw.iterative_scan', ?, true)", [(string) $this->efSearch, $this->iterativeScan]);
+
+            return $db->select(
+                "SELECT {$this->wrap($keyColumn)}::text AS key, 1 - ({$embedding} <=> ?::vector) AS score "
+                ."FROM {$this->wrap($table)} WHERE ".implode(' AND ', $where)
+                ." ORDER BY {$embedding} <=> ?::vector LIMIT ?",
+                $bindings,
+            );
+        }));
 
         $matches = [];
         foreach ($rows as $row) {
