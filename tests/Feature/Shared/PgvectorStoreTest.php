@@ -2,6 +2,7 @@
 
 use App\Shared\VectorStore\PgvectorStore;
 use App\Shared\VectorStore\VectorMatch;
+use App\Shared\VectorStore\VectorStore;
 use Illuminate\Support\Facades\DB;
 
 beforeEach(function () {
@@ -13,7 +14,7 @@ beforeEach(function () {
         ['id' => 4, 'kind' => 'a', 'embedding' => null],
     ]);
 
-    $this->store = new PgvectorStore(DB::connection(), [
+    $this->store = new PgvectorStore(app('db'), [
         'items' => ['table' => 'vector_items', 'key' => 'id', 'column' => 'embedding'],
     ]);
     $this->store->upsert('items', '1', [1.0, 0.0, 0.0]);
@@ -65,4 +66,24 @@ it('removes the vector on delete', function () {
 it('refuses an unknown collection and a missing row', function () {
     expect(fn () => $this->store->nearest('nope', [1.0, 0.0, 0.0], 1))->toThrow(InvalidArgumentException::class, 'nope')
         ->and(fn () => $this->store->upsert('items', '99', [1.0, 0.0, 0.0]))->toThrow(RuntimeException::class, '99');
+});
+
+it('uses the current connection after a purge, not the one it was resolved with', function () {
+    DB::statement('CREATE TABLE vector_items_conn (id bigint PRIMARY KEY, embedding vector(3))');
+    try {
+        config(['vector.collections' => ['conn' => ['table' => 'vector_items_conn', 'key' => 'id', 'column' => 'embedding']]]);
+        app()->forgetInstance(VectorStore::class);
+        $store = app(VectorStore::class);
+
+        // What a long-lived worker does after a lost connection.
+        DB::purge();
+        $current = DB::connection();
+        $current->enableQueryLog();
+
+        $store->nearest('conn', [1.0, 0.0, 0.0], 1);
+
+        expect($current->getQueryLog())->toHaveCount(1);
+    } finally {
+        DB::statement('DROP TABLE IF EXISTS vector_items_conn');
+    }
 });
