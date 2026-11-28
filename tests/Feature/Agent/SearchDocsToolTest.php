@@ -2,6 +2,7 @@
 
 use App\Modules\Agent\Tools\InputValidator;
 use App\Modules\Agent\Tools\SearchDocsTool;
+use App\Modules\Agent\Tools\ToolRegistry;
 use App\Modules\Knowledge\Enums\DocumentTopic;
 use App\Modules\Knowledge\Retrieval\Citation;
 use App\Modules\Listings\Models\Dealer;
@@ -118,4 +119,12 @@ it('does not run more queries for more passages', function () {
     $five = agentQueriesDuring(fn () => $tool->execute(['question' => 'warranty engine', 'limit' => 5]));
 
     expect($five)->toBe($one);
+});
+
+it('binds a registry with the four read-only tools', function () {
+    $registry = app(ToolRegistry::class);
+
+    $definitions = $registry->definitions(['search_listings', 'get_listing', 'compare_listings', 'search_docs']);
+
+    expect(array_map(fn ($d): string => $d->name, $definitions))->toBe(['search_listings', 'get_listing', 'compare_listings', 'search_docs']);
 });
