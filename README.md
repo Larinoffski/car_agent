@@ -65,11 +65,24 @@ Listings are embedded by a backfill command (the fake, lexical embedder by defau
 ```sh
 make embed ARGS="--sync"                    # embed listings whose embedding is missing or stale; add --all to redo everything
 make embed                                  # or queue the batches (needs a worker: make artisan CMD="queue:work --stop-when-empty")
-curl 'http://127.0.0.1:8080/api/v1/listings/search?q=family+hybrid+all-wheel+drive&make=Toyota&body_type=suv&limit=5'
+curl 'http://127.0.0.1:8080/api/v1/listings/search?mode=vector&q=family+hybrid+all-wheel+drive&make=Toyota&body_type=suv&limit=5'
 make artisan CMD="listings:vector-benchmark --queries=100"   # HNSW recall, latency and index build cost
 ```
 
 `q` is required (1 to 200 characters), `limit` defaults to 10 (at most 50); the filters are `make`, `model`, `body_type`, `transmission`, `fuel_type` and `dealer_id`. How it works and the measured numbers: [docs/vector-search.md](docs/vector-search.md).
+
+### Full-text, vector and hybrid search
+
+`mode` chooses how the query is matched; the default is `hybrid`. The response carries `meta.mode`, and `score` means something different per mode (text rank, cosine similarity, Reciprocal Rank Fusion score), so compare scores within one response only.
+
+```sh
+curl 'http://127.0.0.1:8080/api/v1/listings/search?mode=fulltext&q=heated+seats+suv'   # PostgreSQL full-text, ranked by ts_rank
+curl 'http://127.0.0.1:8080/api/v1/listings/search?mode=vector&q=roomy+family+hybrid'  # nearest embeddings by cosine similarity
+curl 'http://127.0.0.1:8080/api/v1/listings/search?q=heated+seats+suv&make=Toyota'     # hybrid: both lists fused with RRF, filters apply to both
+make retrieval-eval                                                                    # recall@10, MRR@10, nDCG@10 of the three modes on a golden set
+```
+
+`hybrid` is computed in PostgreSQL and needs `VECTOR_STORE=pgvector`. The embedder is the fake, lexical one, so the metrics compare configurations on synthetic data and say nothing about semantic quality: read the tables and their limits in [docs/retrieval-eval.md](docs/retrieval-eval.md).
 
 Environments and secrets: [envs/README.md](envs/README.md). Architecture: [docs/architecture.md](docs/architecture.md). `make help` lists all targets.
 

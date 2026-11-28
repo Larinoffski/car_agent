@@ -1,6 +1,6 @@
 # Vector search
 
-Listings are embedded, the vectors live in PostgreSQL (pgvector 0.8.7) and `GET /api/v1/listings/search` finds the listings closest to a text query. Decisions: ADR 0016, 0032, 0043, 0044.
+Listings are embedded, the vectors live in PostgreSQL (pgvector 0.8.7) and `GET /api/v1/listings/search` finds the listings closest to a text query. Decisions: ADR 0016, 0032, 0043, 0044. Full-text and hybrid search, and the retrieval metrics of all three modes: [retrieval-eval.md](retrieval-eval.md) (ADR 0045 to 0047).
 
 **The vectors come from the fake embedder** (`App\Shared\Embedding\FakeEmbedder`): deterministic feature hashing of the words of a text into 256 dimensions. Its closeness is lexical (shared words), not semantic. The recall numbers below therefore measure the HNSW index against exact search over those same vectors, not the quality of the search results; that needs a real embedding model and a labelled query set.
 
@@ -17,7 +17,7 @@ Measured locally (20000 listings, fake embedder, one process, `--sync`): the fir
 
 ## The search path
 
-`ListingSearchController` validates the request (`ListingSearchRequest`), `App\Modules\Listings\Search\ListingVectorSearch::search($query, $limit, $filters)` does the work. The route is rate limited per client address by the `throttle:listing-search` middleware (`vector.search.rate_limit_per_minute`, `SEARCH_RATE_LIMIT_PER_MINUTE`, default 60 a minute; 429 with `Retry-After`), because each call runs the embedder and an index scan:
+`ListingSearchController` validates the request (`ListingSearchRequest`) and calls `ListingSearch::search($mode, $query, $limit, $filters)`, which dispatches on `mode` (`fulltext`, `vector`, `hybrid`; default `hybrid`). This section describes `mode=vector`, `App\Modules\Listings\Search\ListingVectorSearch::search($query, $limit, $filters)`; the other modes are in [retrieval-eval.md](retrieval-eval.md) and `docs/architecture.md`. The route is rate limited per client address by the `throttle:listing-search` middleware (`vector.search.rate_limit_per_minute`, `SEARCH_RATE_LIMIT_PER_MINUTE`, default 60 a minute; 429 with `Retry-After`), because each call runs the embedder and an index scan:
 
 1. `Embedder::embed([$query])`. A query without word tokens gives a zero vector and an empty result, not an error.
 2. `VectorStore::nearest('listings', $vector, $limit, $filter)` with the equality filters `make`, `model`, `body_type`, `transmission`, `fuel_type`, `dealer_id` and always `status = active`.
@@ -28,8 +28,10 @@ Measured locally (20000 listings, fake embedder, one process, `--sync`): the fir
 Why iterative scan: an HNSW scan collects `ef_search` candidates and the `WHERE` filters them afterwards, so a selective filter can leave fewer than `limit` rows (or none). With iterative scan the index keeps producing candidates until `limit` rows pass or the scan has visited `hnsw.max_scan_tuples` tuples (20000 on the installed 0.8.7, from `SHOW hnsw.max_scan_tuples`); on a table much larger than that a very selective filter can still return fewer than `limit` rows. `tests/Feature/Shared/PgvectorFilteredSearchTest.php` proves it on a table where the filter matches 1.3 % of the rows.
 
 ```sh
-curl 'http://127.0.0.1:8080/api/v1/listings/search?q=family+hybrid+all-wheel+drive&make=Toyota&body_type=suv&limit=5'
+curl 'http://127.0.0.1:8080/api/v1/listings/search?mode=vector&q=family+hybrid+all-wheel+drive&make=Toyota&body_type=suv&limit=5'
 ```
+
+`PgvectorStore::withScanSettings` is the one place that sets the two HNSW settings; `nearest` and the hybrid search (ADR 0045) both run their vector query through it.
 
 ## Benchmark
 
