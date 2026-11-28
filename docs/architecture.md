@@ -126,7 +126,7 @@ Feature tests in `tests/Feature/Api` check every response against the contract (
 
 ## Embeddings and vector search
 
-`make embed ARGS="--sync"` (`php artisan listings:embed`) embeds listings in batches through the job `EmbedListings`, which skips a listing whose stored `embedding_hash` (SHA-256 over the embedder's model string and the listing text) is still current; `--all` re-embeds everything. There is no observer: embedding is a backfill (ADR 0043). `PgvectorStore::nearest` applies `hnsw.ef_search` and `hnsw.iterative_scan` from `config/vector.php` to every query, transaction-locally (ADR 0044). How it works, the measurements and how to repeat them: [vector-search.md](vector-search.md).
+`make embed ARGS="--sync"` (`php artisan listings:embed`) embeds listings in batches through the job `EmbedListings`, which skips a listing whose stored `embedding_hash` (SHA-256 over the embedder's model string and the listing text) is still current; `--all` re-embeds everything. There is no observer: embedding is a backfill (ADR 0043). `PgvectorStore::nearest` applies `hnsw.ef_search` and `hnsw.iterative_scan` from `config/vector.php` to every query, scoped to a transaction (ADR 0044); `GET /api/v1/listings/search` is rate limited per client address (limiter `listing-search`, 60 a minute by default). How it works, the measurements and how to repeat them: [vector-search.md](vector-search.md).
 
 ## Swap points
 
