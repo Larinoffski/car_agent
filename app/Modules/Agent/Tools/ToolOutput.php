@@ -2,6 +2,7 @@
 
 namespace App\Modules\Agent\Tools;
 
+use Closure;
 use RuntimeException;
 
 /**
@@ -17,6 +18,9 @@ final readonly class ToolOutput
     public const string OPEN = '<untrusted_data>';
 
     public const string CLOSE = '</untrusted_data>';
+
+    /** The shortest field cap `encodeShrinking` tries before it gives up. */
+    public const int MIN_FIELD_CHARS = 8;
 
     public function __construct(private int $maxFieldChars, private int $maxBytes) {}
 
@@ -60,6 +64,37 @@ final readonly class ToolOutput
 
             $kept--;
             $dropped = true;
+        }
+    }
+
+    /**
+     * For a payload without a list to drop from (one listing, a comparison): when it does not fit the byte cap, the
+     * texts are cut shorter, the cap halving each time, until it does. A shortened result carries `truncated: true`.
+     * Always fits unless even texts of MIN_FIELD_CHARS characters do not, which only a tiny byte cap can cause.
+     *
+     * @param  Closure(self): array<string, mixed>  $build  Builds the payload with the ToolOutput it is given, which wraps texts at the current cap.
+     *
+     * @throws RuntimeException When the payload does not fit even with the shortest texts.
+     */
+    public function encodeShrinking(Closure $build): EncodedOutput
+    {
+        $cap = $this->maxFieldChars;
+
+        while (true) {
+            $output = new self($cap, $this->maxBytes);
+            $payload = $build($output);
+            if ($cap < $this->maxFieldChars) {
+                $payload['truncated'] = true;
+            }
+
+            try {
+                return $output->encode($payload);
+            } catch (RuntimeException $e) {
+                if ($cap <= self::MIN_FIELD_CHARS) {
+                    throw $e;
+                }
+                $cap = max(self::MIN_FIELD_CHARS, intdiv($cap, 2));
+            }
         }
     }
 }
