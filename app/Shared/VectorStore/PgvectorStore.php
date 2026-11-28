@@ -3,6 +3,7 @@
 namespace App\Shared\VectorStore;
 
 use Illuminate\Database\Connection;
+use Illuminate\Database\DatabaseManager;
 use InvalidArgumentException;
 use RuntimeException;
 
@@ -15,7 +16,7 @@ final class PgvectorStore implements VectorStore
      * @param  array<string, array{table: string, key: string, column: string}>  $collections
      */
     public function __construct(
-        private readonly Connection $db,
+        private readonly DatabaseManager $database,
         private readonly array $collections,
     ) {}
 
@@ -23,7 +24,7 @@ final class PgvectorStore implements VectorStore
     {
         ['table' => $table, 'key' => $keyColumn, 'column' => $column] = $this->collection($collection);
 
-        $updated = $this->db->update(
+        $updated = $this->db()->update(
             "UPDATE {$this->wrap($table)} SET {$this->wrap($column)} = ?::vector WHERE {$this->wrap($keyColumn)} = ?",
             [$this->literal($vector), $key],
         );
@@ -37,7 +38,7 @@ final class PgvectorStore implements VectorStore
     {
         ['table' => $table, 'key' => $keyColumn, 'column' => $column] = $this->collection($collection);
 
-        $this->db->update(
+        $this->db()->update(
             "UPDATE {$this->wrap($table)} SET {$this->wrap($column)} = NULL WHERE {$this->wrap($keyColumn)} = ?",
             [$key],
         );
@@ -59,7 +60,7 @@ final class PgvectorStore implements VectorStore
         $bindings[] = $literal;
         $bindings[] = $limit;
 
-        $rows = $this->db->select(
+        $rows = $this->db()->select(
             "SELECT {$this->wrap($keyColumn)}::text AS key, 1 - ({$embedding} <=> ?::vector) AS score "
             ."FROM {$this->wrap($table)} WHERE ".implode(' AND ', $where)
             ." ORDER BY {$embedding} <=> ?::vector LIMIT ?",
@@ -84,9 +85,18 @@ final class PgvectorStore implements VectorStore
             ?? throw new InvalidArgumentException("Vector collection [{$name}] is not configured in config/vector.php.");
     }
 
+    /**
+     * Resolved per use: the manager hands out the current connection, so a worker that purged or reconnected
+     * never talks through a stale one.
+     */
+    private function db(): Connection
+    {
+        return $this->database->connection();
+    }
+
     private function wrap(string $identifier): string
     {
-        return $this->db->getQueryGrammar()->wrap($identifier);
+        return $this->db()->getQueryGrammar()->wrap($identifier);
     }
 
     /**
