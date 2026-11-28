@@ -15,8 +15,8 @@ ADR 0017 chose full-text search through Laravel Scout and Elasticsearch, with Sc
 ## Decision
 
 - `listings.search_vector` is a `tsvector` generated column (stored) over the title (weight A), make and model (B) and description (C), with a GIN index `listings_search_vector_gin`. A generated column keeps itself current on every insert and update of its source columns, so no observer, trigger or backfill command is needed, unlike the embedding (ADR 0043), which depends on a remote call.
-- The text search configuration is `search.fulltext.config` in `config/search.php` (`english`); the migration and the queries both read it. The French configuration of a later stage needs a migration that recreates the column and the index.
-- `ListingFullTextSearch` ranks with `ts_rank` and breaks ties by id. The query parser is `search.fulltext.parser`: `websearch`, `plain` or `or`; `websearch` is the default (ADR 0047).
+- The text search configuration is `english`, written into the migration (a migration must mean the same whenever it runs); queries read `search.fulltext.config` in `config/search.php`, and a test fails if it differs from the configuration in the column's generation expression. The French configuration of a later stage needs a migration that recreates the column and the index. The table rewrite and the plain `CREATE INDEX` suit this stack; a populated production table would need `CREATE INDEX CONCURRENTLY` outside a transaction.
+- `ListingFullTextSearch` ranks with `ts_rank` and breaks ties by id. The query parser is `search.fulltext.parser`: `websearch` (the default, ADR 0047) or `or`; `or` exists only as an alternative for the retrieval evaluation, and `plain` was dropped because it measured identical to `websearch`.
 - Scout is not used for listings. ADR 0017 stays in force for what it says about Elasticsearch as the full-text engine behind Scout; this ADR narrows it: ranked full-text search over listings is PostgreSQL, behind `ListingSearch`. The `SCOUT_DRIVER` swap point governs no listing search at present.
 
 ## Alternatives considered
