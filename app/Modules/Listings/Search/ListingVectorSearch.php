@@ -2,8 +2,6 @@
 
 namespace App\Modules\Listings\Search;
 
-use App\Modules\Listings\Enums\ListingStatus;
-use App\Modules\Listings\Models\Listing;
 use App\Shared\Embedding\Embedder;
 use App\Shared\VectorStore\VectorStore;
 
@@ -13,16 +11,14 @@ use App\Shared\VectorStore\VectorStore;
  */
 final class ListingVectorSearch
 {
-    /** Filters the store is asked to apply; anything else in $filters is ignored. */
-    private const array FILTERS = ['make', 'model', 'body_type', 'transmission', 'fuel_type', 'dealer_id'];
-
     public function __construct(
         private readonly Embedder $embedder,
         private readonly VectorStore $vectors,
+        private readonly ListingHitLoader $hits,
     ) {}
 
     /**
-     * @param  array<string, string|int>  $filters  Column => value, see FILTERS.
+     * @param  array<string, string|int>  $filters  Column => value, see ListingSearchFilters.
      * @return list<ListingSearchHit>
      */
     public function search(string $query, int $limit, array $filters = []): array
@@ -34,26 +30,13 @@ final class ListingVectorSearch
             return [];
         }
 
-        $filter = [...array_intersect_key($filters, array_flip(self::FILTERS)), 'status' => ListingStatus::Active->value];
-        $matches = $this->vectors->nearest('listings', $vector, $limit, $filter);
+        $matches = $this->vectors->nearest('listings', $vector, $limit, ListingSearchFilters::forActiveListings($filters));
 
-        $listings = Listing::query()
-            ->withoutEmbedding()
-            ->with('dealer')
-            ->whereIn('id', array_map(static fn ($match): int => (int) $match->key, $matches))
-            ->get()
-            ->keyBy('id');
-
-        $hits = [];
+        $scores = [];
         foreach ($matches as $match) {
-            $listing = $listings->get((int) $match->key);
-
-            // Gone between the two queries.
-            if ($listing !== null) {
-                $hits[] = new ListingSearchHit($listing, max(0.0, min(1.0, $match->score)));
-            }
+            $scores[(int) $match->key] = max(0.0, min(1.0, $match->score));
         }
 
-        return $hits;
+        return $this->hits->load($scores);
     }
 }
