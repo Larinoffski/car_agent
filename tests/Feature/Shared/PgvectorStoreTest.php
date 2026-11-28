@@ -87,3 +87,19 @@ it('uses the current connection after a purge, not the one it was resolved with'
         DB::statement('DROP TABLE IF EXISTS vector_items_conn');
     }
 });
+
+it('rejects a vector that is empty, non-finite or all zeros', function (array $vector) {
+    expect(fn () => $this->store->upsert('items', '1', $vector))->toThrow(InvalidArgumentException::class)
+        ->and(fn () => $this->store->nearest('items', $vector, 1))->toThrow(InvalidArgumentException::class);
+})->with([
+    'empty' => [[]],
+    'NaN' => [[NAN, 0.0, 0.0]],
+    'INF' => [[INF, 0.0, 0.0]],
+    'negative INF' => [[-INF, 0.0, 0.0]],
+    'all zeros' => [[0.0, 0.0, 0.0]],
+]);
+
+it('reports a dimension mismatch as an invalid argument', function () {
+    expect(fn () => $this->store->upsert('items', '1', [1.0, 0.0]))->toThrow(InvalidArgumentException::class, 'dimensions')
+        ->and(fn () => $this->store->nearest('items', [1.0, 0.0], 1))->toThrow(InvalidArgumentException::class, 'dimensions');
+});
