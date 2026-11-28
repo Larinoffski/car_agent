@@ -1,5 +1,6 @@
 <?php
 
+use App\Modules\Knowledge\Models\DealerDocument;
 use App\Modules\Listings\Models\Listing;
 use Illuminate\Support\Facades\Artisan;
 use Illuminate\Support\Facades\DB;
@@ -74,4 +75,15 @@ it('rejects a chunk that would exceed the bind parameter limit', function () {
         ->assertFailed();
 
     $this->artisan('listings:seed', ['--count' => 5, '--dealers' => 1, '--chunk' => 4000])->assertSuccessful();
+});
+
+it('deletes the dealer documents and their chunks with the dealers they belong to', function () {
+    $this->artisan('listings:seed', ['--count' => 5, '--dealers' => 3])->assertSuccessful();
+    $document = DealerDocument::factory()->create(['dealer_id' => 1]);
+    DB::table('document_chunks')->insert(['document_id' => $document->id, 'position' => 0, 'content' => 'x', 'start_offset' => 0, 'end_offset' => 1]);
+
+    $this->artisan('listings:seed', ['--count' => 5, '--dealers' => 3])->assertSuccessful();
+
+    expect(DB::table('dealer_documents')->count())->toBe(0)
+        ->and(DB::table('document_chunks')->count())->toBe(0);
 });
