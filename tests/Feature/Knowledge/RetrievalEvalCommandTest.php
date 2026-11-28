@@ -49,6 +49,7 @@ it('prints the metrics per mode and class', function () {
     expect($output)->toContain('# Knowledge retrieval evaluation: 4 questions, 1 documents, 3 chunks')
         ->toContain('top 5')
         ->toContain('| mode | question class | questions | empty results | unanswerable | recall@5 | MRR@5 | nDCG@5 | document hit@5 |')
+        ->toContain('| chance | fact | 1 |')
         ->toContain('| fulltext | fact | 1 |')
         ->toContain('| vector | boundary | 1 |')
         ->toContain('| hybrid | all | 4 |');
@@ -63,6 +64,15 @@ it('scores the questions it can answer and counts the one the chunking cut', fun
     expect($output)->toContain('| fulltext | fact | 1 | 0 | 0 | 1.000 | 1.000 | 1.000 | 1.000 |')
         ->toContain('| fulltext | boundary | 1 | 0 | 1 | 0.000 | 0.000 | 0.000 | 1.000 |')
         ->toContain('| fulltext | paraphrase | 1 | 1 | 0 | 0.000 | 0.000 | 0.000 | 0.000 |');
+});
+
+it('prints what a random ranking would score next to the modes', function () {
+    $document = indexedDocument(threeTopicBody(), ['topic' => DocumentTopic::Warranty]);
+
+    $output = knowledgeEvalOutput(['--file' => knowledgeEvalFile(knowledgeEvalQuestions($document)), '--modes' => 'fulltext']);
+
+    // Three chunks, k = 5: a random ranking returns all of them, so the one relevant chunk is certain to be in it.
+    expect($output)->toContain('| chance | fact | 1 | 0 | 0 | 1.000 |');
 });
 
 it('prints the same numbers on every run', function () {
