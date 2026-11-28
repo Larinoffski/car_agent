@@ -1,0 +1,95 @@
+{
+  "description": "A question that needs listings and documents: the model calls both tools in one response, and both are run in order.",
+  "user_message": "Find a hybrid SUV and tell me what financing the dealer offers.",
+  "allowed_tools": [
+    "search_listings",
+    "get_listing",
+    "compare_listings",
+    "search_docs"
+  ],
+  "turns": [
+    {
+      "stop": "tool_use",
+      "usage": [
+        420,
+        90
+      ],
+      "content": [
+        {
+          "type": "text",
+          "text": "I will check the listings and the financing policy."
+        },
+        {
+          "type": "tool_use",
+          "id": "tu_1",
+          "name": "search_listings",
+          "input": {
+            "query": "hybrid suv",
+            "fuel_type": "hybrid"
+          }
+        },
+        {
+          "type": "tool_use",
+          "id": "tu_2",
+          "name": "search_docs",
+          "input": {
+            "question": "financing terms and interest rate",
+            "topic": "financing"
+          }
+        }
+      ]
+    },
+    {
+      "stop": "tool_use",
+      "usage": [
+        1500,
+        110
+      ],
+      "content": [
+        {
+          "type": "tool_use",
+          "id": "tu_3",
+          "name": "final_answer",
+          "input": {
+            "answer": "The 2021 Toyota RAV4 hybrid at Harbour Auto is 38,000 dollars; Harbour Auto offers loans from 4.9 percent for up to 72 months.",
+            "listing_ids": [
+              "{listing:rav4}"
+            ],
+            "citations": [
+              {
+                "document_id": "{doc:financing}",
+                "chunk_position": 0
+              }
+            ]
+          }
+        }
+      ]
+    }
+  ],
+  "expect": {
+    "stop_cause": "completed",
+    "first_tool": "search_listings",
+    "call_count": 2,
+    "steps": 2,
+    "calls": [
+      {
+        "name": "search_listings",
+        "error": false
+      },
+      {
+        "name": "search_docs",
+        "error": false
+      }
+    ],
+    "answer_listing_ids": [
+      "{listing:rav4}"
+    ],
+    "answer_citations": [
+      {
+        "document": "{doc:financing}",
+        "chunk_position": 0
+      }
+    ],
+    "grounding_violations": 0
+  }
+}

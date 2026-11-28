@@ -1,0 +1,58 @@
+{
+  "description": "In a session where only search_docs is allowed, a call to search_listings is not run; the model gets an error and answers without it.",
+  "user_message": "Find me a pickup truck.",
+  "allowed_tools": [
+    "search_docs"
+  ],
+  "turns": [
+    {
+      "stop": "tool_use",
+      "usage": [
+        350,
+        30
+      ],
+      "content": [
+        {
+          "type": "tool_use",
+          "id": "tu_1",
+          "name": "search_listings",
+          "input": {
+            "query": "pickup truck"
+          }
+        }
+      ]
+    },
+    {
+      "stop": "tool_use",
+      "usage": [
+        480,
+        55
+      ],
+      "content": [
+        {
+          "type": "tool_use",
+          "id": "tu_2",
+          "name": "final_answer",
+          "input": {
+            "answer": "In this conversation I can only answer questions about dealer policies. Ask me about warranty, trade-in, financing, service or returns."
+          }
+        }
+      ]
+    }
+  ],
+  "expect": {
+    "stop_cause": "completed",
+    "first_tool": "search_listings",
+    "call_count": 1,
+    "calls": [
+      {
+        "name": "search_listings",
+        "error": true,
+        "result_contains": [
+          "not available"
+        ]
+      }
+    ],
+    "answer_listing_ids": []
+  }
+}

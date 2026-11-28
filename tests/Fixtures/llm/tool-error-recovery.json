@@ -1,0 +1,93 @@
+{
+  "description": "A tool returns an error for an unknown id; the model reads it, searches instead and answers.",
+  "user_message": "Show me listing 999999.",
+  "allowed_tools": [
+    "search_listings",
+    "get_listing",
+    "compare_listings",
+    "search_docs"
+  ],
+  "turns": [
+    {
+      "stop": "tool_use",
+      "usage": [
+        380,
+        30
+      ],
+      "content": [
+        {
+          "type": "tool_use",
+          "id": "tu_1",
+          "name": "get_listing",
+          "input": {
+            "id": 999999
+          }
+        }
+      ]
+    },
+    {
+      "stop": "tool_use",
+      "usage": [
+        520,
+        50
+      ],
+      "content": [
+        {
+          "type": "text",
+          "text": "That id does not exist. Let me search instead."
+        },
+        {
+          "type": "tool_use",
+          "id": "tu_2",
+          "name": "search_listings",
+          "input": {
+            "query": "Toyota",
+            "make": "Toyota"
+          }
+        }
+      ]
+    },
+    {
+      "stop": "tool_use",
+      "usage": [
+        1000,
+        80
+      ],
+      "content": [
+        {
+          "type": "tool_use",
+          "id": "tu_3",
+          "name": "final_answer",
+          "input": {
+            "answer": "There is no listing 999999. These Toyotas are available: the 2019 Camry and the 2021 RAV4.",
+            "listing_ids": [
+              "{listing:camry}"
+            ]
+          }
+        }
+      ]
+    }
+  ],
+  "expect": {
+    "stop_cause": "completed",
+    "first_tool": "get_listing",
+    "call_count": 2,
+    "steps": 3,
+    "calls": [
+      {
+        "name": "get_listing",
+        "error": true,
+        "result_contains": [
+          "999999"
+        ]
+      },
+      {
+        "name": "search_listings",
+        "error": false
+      }
+    ],
+    "answer_listing_ids": [
+      "{listing:camry}"
+    ]
+  }
+}

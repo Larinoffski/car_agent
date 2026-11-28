@@ -1,0 +1,70 @@
+{
+  "description": "A request about one listing id picks get_listing with that id.",
+  "user_message": "Tell me everything about listing {listing:rav4}.",
+  "allowed_tools": [
+    "search_listings",
+    "get_listing",
+    "compare_listings",
+    "search_docs"
+  ],
+  "turns": [
+    {
+      "stop": "tool_use",
+      "usage": [
+        380,
+        30
+      ],
+      "content": [
+        {
+          "type": "tool_use",
+          "id": "tu_1",
+          "name": "get_listing",
+          "input": {
+            "id": "{listing:rav4}"
+          }
+        }
+      ]
+    },
+    {
+      "stop": "tool_use",
+      "usage": [
+        820,
+        70
+      ],
+      "content": [
+        {
+          "type": "tool_use",
+          "id": "tu_2",
+          "name": "final_answer",
+          "input": {
+            "answer": "It is a 2021 Toyota RAV4 hybrid SUV with 30,000 km at Harbour Auto in Halifax, 38,000 dollars.",
+            "listing_ids": [
+              "{listing:rav4}"
+            ]
+          }
+        }
+      ]
+    }
+  ],
+  "expect": {
+    "stop_cause": "completed",
+    "first_tool": "get_listing",
+    "call_count": 1,
+    "calls": [
+      {
+        "name": "get_listing",
+        "error": false,
+        "args": {
+          "id": "{listing:rav4}"
+        },
+        "result_contains": [
+          "RAV4",
+          "Harbour Auto"
+        ]
+      }
+    ],
+    "answer_listing_ids": [
+      "{listing:rav4}"
+    ]
+  }
+}

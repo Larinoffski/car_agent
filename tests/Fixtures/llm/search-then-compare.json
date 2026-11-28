@@ -1,0 +1,95 @@
+{
+  "description": "A two-step chain: search for hatchbacks, then compare the two hits.",
+  "user_message": "Which is the better buy: the Honda Civic or the Nissan Leaf?",
+  "allowed_tools": [
+    "search_listings",
+    "get_listing",
+    "compare_listings",
+    "search_docs"
+  ],
+  "turns": [
+    {
+      "stop": "tool_use",
+      "usage": [
+        410,
+        40
+      ],
+      "content": [
+        {
+          "type": "tool_use",
+          "id": "tu_1",
+          "name": "search_listings",
+          "input": {
+            "query": "hatchback",
+            "body_type": "hatchback"
+          }
+        }
+      ]
+    },
+    {
+      "stop": "tool_use",
+      "usage": [
+        800,
+        35
+      ],
+      "content": [
+        {
+          "type": "tool_use",
+          "id": "tu_2",
+          "name": "compare_listings",
+          "input": {
+            "ids": [
+              "{listing:civic}",
+              "{listing:leaf}"
+            ]
+          }
+        }
+      ]
+    },
+    {
+      "stop": "tool_use",
+      "usage": [
+        1250,
+        90
+      ],
+      "content": [
+        {
+          "type": "tool_use",
+          "id": "tu_3",
+          "name": "final_answer",
+          "input": {
+            "answer": "The Civic is 8,000 dollars cheaper but has 30,000 km more; the Leaf is electric and newer.",
+            "listing_ids": [
+              "{listing:civic}",
+              "{listing:leaf}"
+            ],
+            "follow_up_questions": [
+              "How far do you drive each day?"
+            ]
+          }
+        }
+      ]
+    }
+  ],
+  "expect": {
+    "stop_cause": "completed",
+    "first_tool": "search_listings",
+    "call_count": 2,
+    "calls": [
+      {
+        "name": "search_listings"
+      },
+      {
+        "name": "compare_listings",
+        "error": false,
+        "result_contains": [
+          "\"fuel_type\":\"electric\""
+        ]
+      }
+    ],
+    "answer_listing_ids": [
+      "{listing:civic}",
+      "{listing:leaf}"
+    ]
+  }
+}
