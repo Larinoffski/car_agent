@@ -483,8 +483,7 @@
         {
           "column": "fuel_type",
           "in": [
-            "hybrid",
-            "plug_in_hybrid"
+            "hybrid"
           ]
         }
       ]
@@ -492,7 +491,7 @@
     {
       "id": "pp-battery-runabout",
       "class": "paraphrase",
-      "query": "battery-powered zero-emission runabout",
+      "query": "zero-emission runabout with a battery pack",
       "filters": {},
       "relevant": [
         {
@@ -506,7 +505,7 @@
     {
       "id": "pp-roofless",
       "class": "paraphrase",
-      "query": "roofless two-seater for warm weather",
+      "query": "roofless cruiser for warm weather",
       "filters": {},
       "relevant": [
         {
@@ -531,7 +530,7 @@
     {
       "id": "pp-snow-rubber",
       "class": "paraphrase",
-      "query": "snow rubber on spare wheels thrown in",
+      "query": "snow rubber and spare alloys thrown in",
       "filters": {},
       "relevant": [
         {
@@ -542,7 +541,7 @@
     {
       "id": "pp-glass-roof",
       "class": "paraphrase",
-      "query": "glass roof that lets the light in",
+      "query": "a see-through roof overhead",
       "filters": {},
       "relevant": [
         {
@@ -564,7 +563,7 @@
     {
       "id": "pp-white-lines",
       "class": "paraphrase",
-      "query": "steers itself back between the white lines",
+      "query": "stays between the painted markings on its own",
       "filters": {},
       "relevant": [
         {
@@ -586,7 +585,7 @@
     {
       "id": "pp-trailer",
       "class": "paraphrase",
-      "query": "good for hauling a trailer behind it",
+      "query": "able to drag a boat behind it",
       "filters": {},
       "relevant": [
         {
