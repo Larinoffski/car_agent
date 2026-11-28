@@ -26,6 +26,10 @@ final class PgvectorStore implements VectorStore
         private readonly int $efSearch = 40,
         private readonly string $iterativeScan = 'off',
     ) {
+        if ($efSearch < 1 || $efSearch > 1000) {
+            throw new InvalidArgumentException("hnsw.ef_search must be between 1 and 1000, got {$efSearch}.");
+        }
+
         if (! in_array($iterativeScan, self::ITERATIVE_SCAN_MODES, true)) {
             throw new InvalidArgumentException("Unknown iterative scan mode [{$iterativeScan}]; use one of: ".implode(', ', self::ITERATIVE_SCAN_MODES).'.');
         }
@@ -92,8 +96,12 @@ final class PgvectorStore implements VectorStore
             $matches[] = new VectorMatch($row->key, (float) $row->score);
         }
 
-        // relaxed_order may hand rows over slightly out of order; the contract says closest first.
-        usort($matches, static fn (VectorMatch $a, VectorMatch $b): int => $b->score <=> $a->score);
+        // relaxed_order may hand rows over slightly out of order, and the hashing embedder produces many equal
+        // scores, so rows are ordered here: score, then key (numerically when both keys are numbers), which makes
+        // identical requests answer in the same order. This fixes the order of the returned set, not the set:
+        // with relaxed_order LIMIT takes the first N rows the scan emitted, which may not be the N closest.
+        usort($matches, static fn (VectorMatch $a, VectorMatch $b): int => $b->score <=> $a->score
+            ?: (is_numeric($a->key) && is_numeric($b->key) ? (float) $a->key <=> (float) $b->key : strcmp($a->key, $b->key)));
 
         return $matches;
     }
