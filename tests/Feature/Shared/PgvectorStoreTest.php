@@ -104,3 +104,19 @@ it('reports a dimension mismatch as an invalid argument', function () {
     expect(fn () => $this->store->upsert('items', '1', [1.0, 0.0]))->toThrow(InvalidArgumentException::class, 'dimensions')
         ->and(fn () => $this->store->nearest('items', [1.0, 0.0], 1))->toThrow(InvalidArgumentException::class, 'dimensions');
 });
+
+it('breaks ties between equal scores by key, numerically, the same way on every call', function () {
+    DB::table('vector_items')->insert([
+        ['id' => 10, 'kind' => 'a', 'embedding' => null],
+        ['id' => 9, 'kind' => 'a', 'embedding' => null],
+        ['id' => 100, 'kind' => 'a', 'embedding' => null],
+        ['id' => 8, 'kind' => 'a', 'embedding' => null],
+    ]);
+    foreach ([10, 9, 100, 8] as $id) {
+        $this->store->upsert('items', (string) $id, [0.0, 0.0, 1.0]);
+    }
+
+    $keys = fn () => array_map(fn (VectorMatch $m) => $m->key, $this->store->nearest('items', [0.0, 0.0, 1.0], 4));
+
+    expect($keys())->toBe(['8', '9', '10', '100'])->and($keys())->toBe($keys());
+});

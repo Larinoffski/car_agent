@@ -82,6 +82,31 @@ it('applies the settings to one transaction only', function () {
         ->and(DB::transactionLevel())->toBe(0);
 });
 
+it('keeps the settings until the enclosing transaction ends when the caller is in one', function () {
+    $store = new PgvectorStore(app('db'), $this->collections, efSearch: 123, iterativeScan: 'strict_order');
+    $setting = fn (string $name) => DB::selectOne('SELECT current_setting(?) AS value', [$name])->value;
+
+    DB::beginTransaction();
+    try {
+        $store->nearest('filtered', $this->query, 5);
+
+        // The inner transaction is a savepoint, so the settings are scoped to the outer one.
+        expect($setting('hnsw.ef_search'))->toBe('123')->and($setting('hnsw.iterative_scan'))->toBe('strict_order');
+    } finally {
+        DB::rollBack();
+    }
+
+    expect($setting('hnsw.ef_search'))->toBe('40')->and($setting('hnsw.iterative_scan'))->toBe('off');
+});
+
+it('refuses an ef_search outside pgvector\'s 1..1000', function (int $efSearch) {
+    expect(fn () => new PgvectorStore(app('db'), $this->collections, efSearch: $efSearch))->toThrow(InvalidArgumentException::class, 'ef_search');
+})->with([0, -5, 1001]);
+
+it('accepts the ef_search bounds', function (int $efSearch) {
+    expect(new PgvectorStore(app('db'), $this->collections, efSearch: $efSearch))->toBeInstanceOf(PgvectorStore::class);
+})->with([1, 1000]);
+
 it('refuses an unknown iterative scan mode', function () {
     expect(fn () => new PgvectorStore(app('db'), $this->collections, iterativeScan: 'sometimes'))
         ->toThrow(InvalidArgumentException::class, 'sometimes');
