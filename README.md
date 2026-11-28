@@ -82,7 +82,7 @@ curl 'http://127.0.0.1:8080/api/v1/listings/search?q=heated+seats+suv&make=Toyot
 make retrieval-eval                                                                    # recall@10, MRR@10, nDCG@10 of the three modes on a golden set
 ```
 
-`hybrid` is computed in PostgreSQL and needs `VECTOR_STORE=pgvector`. The embedder is the fake, lexical one, so the metrics compare configurations on synthetic data and say nothing about semantic quality: read the tables and their limits in [docs/retrieval-eval.md](docs/retrieval-eval.md).
+`hybrid` is computed in PostgreSQL and needs `VECTOR_STORE=pgvector`: under another vector store the default mode answers 500 (JSON, with a message naming the store) instead of degrading, so such a deployment must ask for `mode=fulltext` or `mode=vector` explicitly. The embedder is the fake, lexical one, so the metrics compare configurations on synthetic data and say nothing about semantic quality: read the tables and their limits in [docs/retrieval-eval.md](docs/retrieval-eval.md).
 
 Environments and secrets: [envs/README.md](envs/README.md). Architecture: [docs/architecture.md](docs/architecture.md). `make help` lists all targets.
 

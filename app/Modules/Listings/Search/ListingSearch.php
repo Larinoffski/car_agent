@@ -3,6 +3,7 @@
 namespace App\Modules\Listings\Search;
 
 use App\Modules\Listings\Enums\SearchMode;
+use InvalidArgumentException;
 
 /**
  * The one entry point for searching listings by text: picks the implementation for the mode. The HTTP endpoint,
@@ -10,6 +11,9 @@ use App\Modules\Listings\Enums\SearchMode;
  */
 final class ListingSearch
 {
+    /** The most hits one search returns; more is refused, not silently cut. */
+    public const int MAX_LIMIT = 50;
+
     public function __construct(
         private readonly ListingFullTextSearch $fullText,
         private readonly ListingVectorSearch $vector,
@@ -22,6 +26,10 @@ final class ListingSearch
      */
     public function search(SearchMode $mode, string $query, int $limit, array $filters = []): array
     {
+        if ($limit < 1 || $limit > self::MAX_LIMIT) {
+            throw new InvalidArgumentException('The limit must be between 1 and '.self::MAX_LIMIT.", got {$limit}.");
+        }
+
         return match ($mode) {
             SearchMode::Fulltext => $this->fullText->search($query, $limit, $filters),
             SearchMode::Vector => $this->vector->search($query, $limit, $filters),

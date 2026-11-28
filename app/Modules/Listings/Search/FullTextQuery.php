@@ -24,7 +24,6 @@ final readonly class FullTextQuery
     {
         return match ($this->parser) {
             FullTextParser::Websearch => 'websearch_to_tsquery(?::regconfig, ?)',
-            FullTextParser::Plain => 'plainto_tsquery(?::regconfig, ?)',
             // plainto_tsquery joins the terms with &; the text form is safe to rewrite, and stop words are
             // already gone from it.
             FullTextParser::Or => "replace(plainto_tsquery(?::regconfig, ?)::text, ' & ', ' | ')::tsquery",

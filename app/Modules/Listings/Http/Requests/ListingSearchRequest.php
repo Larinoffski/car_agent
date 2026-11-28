@@ -3,6 +3,7 @@
 namespace App\Modules\Listings\Http\Requests;
 
 use App\Modules\Listings\Enums\SearchMode;
+use App\Modules\Listings\Search\ListingSearch;
 use Illuminate\Contracts\Validation\Validator;
 use Illuminate\Foundation\Http\FormRequest;
 use Illuminate\Validation\Rule;
@@ -17,7 +18,7 @@ class ListingSearchRequest extends FormRequest
         return [
             'q' => ['required', 'string', 'min:1', 'max:200'],
             'mode' => ['nullable', Rule::enum(SearchMode::class)],
-            'limit' => ['nullable', 'integer', 'between:1,50'],
+            'limit' => ['nullable', 'integer', 'between:1,'.ListingSearch::MAX_LIMIT],
             ...$this->filterRules(),
         ];
     }
