@@ -55,6 +55,7 @@ final readonly class AgentLoop
      */
     public function run(string $userMessage, array $history, array $allowedTools): AgentResult
     {
+        $allowedTools = array_values(array_unique($allowedTools));
         $tools = [...$this->registry->definitions($allowedTools), FinalAnswerSchema::definition()];
         $system = $this->prompt->render();
         $run = new RunState($history);
