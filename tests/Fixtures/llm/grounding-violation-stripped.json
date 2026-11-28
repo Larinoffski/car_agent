@@ -20,7 +20,7 @@
           "id": "tu_1",
           "name": "search_listings",
           "input": {
-            "query": "mazda 3 sedan",
+            "query": "mazda sedan",
             "make": "Mazda"
           }
         }
