@@ -10,7 +10,7 @@ FROM php:${PHP_VERSION}-fpm-trixie AS base-nts
 
 RUN apt-get update \
     && apt-get install -y --no-install-recommends libicu-dev libpq-dev libzip-dev unzip \
-    && docker-php-ext-install -j"$(nproc)" bcmath intl opcache pcntl pdo_pgsql zip \
+    && docker-php-ext-install -j"$(nproc)" bcmath intl opcache pcntl pdo_pgsql sockets zip \
     && rm -rf /var/lib/apt/lists/*
 
 COPY docker/php/php.ini $PHP_INI_DIR/conf.d/50-app.ini
@@ -47,7 +47,7 @@ RUN --mount=type=bind,from=composer:2,source=/usr/bin/composer,target=/usr/bin/c
 # ZTS base: FrankenPHP, started by Laravel Octane. Official FrankenPHP image, same Debian release as the NTS base.
 FROM dunglas/frankenphp:${FRANKENPHP_VERSION}-php${PHP_VERSION}-trixie AS base-zts
 
-RUN install-php-extensions bcmath intl pcntl pdo_pgsql zip
+RUN install-php-extensions bcmath intl pcntl pdo_pgsql sockets zip
 
 COPY docker/php/php.ini $PHP_INI_DIR/conf.d/50-app.ini
 
