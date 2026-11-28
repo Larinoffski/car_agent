@@ -19,6 +19,7 @@ class ListingController extends Controller
     public function index(ListingIndexRequest $request): AnonymousResourceCollection
     {
         $query = Listing::query()
+            ->withoutEmbedding()
             ->with('dealer')
             ->where('status', ListingStatus::Active)
             ->when($request->filled('make'), fn (Builder $q) => $q->where('make', $request->string('make')->toString()))
@@ -47,7 +48,7 @@ class ListingController extends Controller
 
     public function show(int $id): ListingResource
     {
-        $listing = Listing::query()->with('dealer')->find($id);
+        $listing = Listing::query()->withoutEmbedding()->with('dealer')->find($id);
 
         abort_if($listing === null, 404, 'Listing not found.');
 
