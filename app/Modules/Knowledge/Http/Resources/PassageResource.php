@@ -29,6 +29,7 @@ class PassageResource extends JsonResource
                 'chunk_position' => $citation->chunkPosition,
                 'start_offset' => $citation->startOffset,
                 'end_offset' => $citation->endOffset,
+                'content_hash' => $citation->contentHash,
             ],
         ];
     }

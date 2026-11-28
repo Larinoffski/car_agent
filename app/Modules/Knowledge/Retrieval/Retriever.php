@@ -59,7 +59,7 @@ final class Retriever
         // One query for the chunks (never the embedding or the tsvector) and one for their documents (never the body).
         $chunks = DocumentChunk::query()
             ->withoutEmbedding()
-            ->with('document:id,dealer_id,topic,title')
+            ->with('document:id,dealer_id,topic,title,content_hash')
             ->whereIn('id', array_keys($scores))
             ->get()
             ->keyBy('id');
@@ -70,13 +70,13 @@ final class Retriever
             $document = $chunk?->document;
 
             // Gone between the ranking query and this one, or overlapping a better passage.
-            if ($chunk === null || $document === null || $this->overlapsKept($chunk, $passages)) {
+            if ($chunk === null || $document === null || $document->content_hash === null || $this->overlapsKept($chunk, $passages)) {
                 continue;
             }
 
             $passages[] = new Passage($chunk->id, $chunk->content, $score, new Citation(
                 $document->id, $document->title, $document->dealer_id, $document->topic,
-                $chunk->position, $chunk->start_offset, $chunk->end_offset,
+                $chunk->position, $chunk->start_offset, $chunk->end_offset, $document->content_hash,
             ));
 
             if (count($passages) === $limit) {

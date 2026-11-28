@@ -228,8 +228,9 @@ paths:
         Returns the passages of dealer documents (warranty, trade-in, financing, service and returns policies) that
         best match the text `q`, best first. Each passage carries the `citation` that locates it: the document, its
         dealer and topic, the position of the chunk in the document and the character offsets of the passage in the
-        body of the document (`start_offset` from 0, `end_offset` exclusive, counted in characters, not bytes), so a
-        client can check the passage against the document. `mode` chooses how chunks are matched:
+        body of the document (`start_offset` from 0, `end_offset` exclusive, counted in characters, not bytes) and the
+        SHA-256 of that body (`content_hash`), so a client can check the passage against the document and detect that
+        the document was edited after it was indexed. `mode` chooses how chunks are matched:
 
         - `fulltext`: PostgreSQL full-text search over the text of the chunks. `score` is the text rank (`ts_rank`).
         - `vector`: the question is embedded and the chunks whose embedding is closest by cosine similarity are
@@ -433,9 +434,12 @@ components:
     Citation:
       description: |
         Where a passage comes from. The passage is the characters `start_offset` to `end_offset` (exclusive) of the
-        body of the document, counted from 0 in characters (code points), not bytes.
+        body of the document, counted from 0 in characters (code points), not bytes. The citation is valid for the body
+        whose SHA-256 is `content_hash`, the body the passage was cut from. A document edited after it was indexed
+        keeps returning its old passages, with offsets that no longer fit the new body, until it is indexed again: if
+        `content_hash` differs from the SHA-256 of the body the client holds, treat the citation as stale.
       type: object
-      required: [document_id, document_title, dealer_id, topic, chunk_position, start_offset, end_offset]
+      required: [document_id, document_title, dealer_id, topic, chunk_position, start_offset, end_offset, content_hash]
       properties:
         document_id: { type: integer }
         document_title: { type: string }
@@ -444,6 +448,10 @@ components:
         chunk_position: { type: integer, minimum: 0, description: "Index of the chunk within its document, from 0." }
         start_offset: { type: integer, minimum: 0 }
         end_offset: { type: integer, minimum: 1 }
+        content_hash:
+          type: string
+          pattern: "^[0-9a-f]{64}$"
+          description: Lowercase hexadecimal SHA-256 of the document body the passage was cut from; the offsets are valid for that body only.
     Passage:
       description: A passage of a dealer document that matches the question, with its citation.
       type: object
