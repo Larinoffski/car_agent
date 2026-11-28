@@ -1,0 +1,106 @@
+<?php
+
+namespace App\Shared;
+
+use App\Shared\Embedding\Embedder;
+use App\Shared\Embedding\FakeEmbedder;
+use App\Shared\Embedding\OpenAiEmbedder;
+use App\Shared\Events\EventBus;
+use App\Shared\Events\LogEventBus;
+use App\Shared\Events\RabbitMqEventBus;
+use App\Shared\Llm\AnthropicLlmClient;
+use App\Shared\Llm\FakeLlmClient;
+use App\Shared\Llm\LlmClient;
+use App\Shared\Llm\OpenAiLlmClient;
+use App\Shared\Search\ElasticsearchScoutEngine;
+use App\Shared\VectorStore\ElasticsearchVectorStore;
+use App\Shared\VectorStore\PgvectorStore;
+use App\Shared\VectorStore\QdrantVectorStore;
+use App\Shared\VectorStore\VectorStore;
+use Illuminate\Contracts\Foundation\Application;
+use Illuminate\Support\ServiceProvider;
+use InvalidArgumentException;
+use Laravel\Scout\EngineManager;
+use PhpAmqpLib\Channel\AMQPChannel;
+use PhpAmqpLib\Connection\AMQPStreamConnection;
+use Psr\Log\LoggerInterface;
+
+/**
+ * Binds the swap points of ADR 0022 that Laravel has no driver system for.
+ * The implementation is chosen by config at resolution time; the stubs fail when used.
+ */
+class SharedServiceProvider extends ServiceProvider
+{
+    public function register(): void
+    {
+        $this->app->singleton(VectorStore::class, fn (Application $app): VectorStore => match (self::setting('vector.store')) {
+            'pgvector' => new PgvectorStore($app->make('db')->connection(), self::collections()),
+            'elasticsearch' => new ElasticsearchVectorStore,
+            'qdrant' => new QdrantVectorStore,
+            default => self::unknown('VECTOR_STORE'),
+        });
+
+        $this->app->singleton(Embedder::class, fn (): Embedder => match (self::setting('embedding.provider')) {
+            'fake' => new FakeEmbedder(config()->integer('embedding.dimensions')),
+            'openai' => new OpenAiEmbedder,
+            default => self::unknown('EMBEDDING_PROVIDER'),
+        });
+
+        // The fake holds a scripted queue and the recorded requests: per-request state, so it is scoped.
+        // Laravel (and Octane, after every request) flushes scoped instances; a singleton would leak the state
+        // from one request into the next in a long-lived worker. The stubs hold no state.
+        $this->app->scoped(FakeLlmClient::class);
+        $this->app->scoped(LlmClient::class, fn (Application $app): LlmClient => match (self::setting('llm.provider')) {
+            'fake' => $app->make(FakeLlmClient::class),
+            'anthropic' => new AnthropicLlmClient,
+            'openai' => new OpenAiLlmClient,
+            default => self::unknown('LLM_PROVIDER'),
+        });
+
+        // Scoped: the RabbitMQ bus holds an open connection, which must not outlive a request in a worker.
+        $this->app->scoped(EventBus::class, fn (Application $app): EventBus => match (self::setting('eventbus.driver')) {
+            'log' => new LogEventBus($app->make(LoggerInterface::class)),
+            'rabbitmq' => new RabbitMqEventBus(self::rabbitMqChannel(...), config()->string('eventbus.rabbitmq.exchange')),
+            default => self::unknown('EVENT_BUS_DRIVER'),
+        });
+    }
+
+    public function boot(): void
+    {
+        $this->callAfterResolving(EngineManager::class, function (EngineManager $manager): void {
+            $manager->extend('elasticsearch', fn (): ElasticsearchScoutEngine => new ElasticsearchScoutEngine);
+        });
+    }
+
+    private static function setting(string $key): string
+    {
+        return config()->string($key);
+    }
+
+    private static function unknown(string $variable): never
+    {
+        throw new InvalidArgumentException("Unknown value of {$variable}; see ADR 0022 for the options.");
+    }
+
+    /**
+     * @return array<string, array{table: string, key: string, column: string}>
+     */
+    private static function collections(): array
+    {
+        /** @var array<string, array{table: string, key: string, column: string}> */
+        return config('vector.collections');
+    }
+
+    private static function rabbitMqChannel(): AMQPChannel
+    {
+        $connection = new AMQPStreamConnection(
+            config()->string('eventbus.rabbitmq.host'),
+            config()->integer('eventbus.rabbitmq.port'),
+            config()->string('eventbus.rabbitmq.user'),
+            config()->string('eventbus.rabbitmq.password'),
+            config()->string('eventbus.rabbitmq.vhost'),
+        );
+
+        return $connection->channel();
+    }
+}
