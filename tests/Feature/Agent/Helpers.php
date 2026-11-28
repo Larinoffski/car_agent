@@ -12,10 +12,8 @@ use Illuminate\Support\Facades\DB;
 
 // Helpers of the tests in this directory. Each test file requires it, so a file can be run alone.
 
-// These tests write no embeddings. An HNSW index keeps the entries of rows that a test rolled back until autovacuum
-// runs, and enough of them push the live rows of a later test out of the candidates of a vector search (the flaky
-// ListingHybridSearchTest, docs/agent.md). The tools are found by full-text search here; the vector side of the
-// searches is tested where the searches are.
+// These tests write no embeddings: they check the tools, and the vector side of the searches is tested where the
+// searches are. The tools find the records by full-text search.
 
 /**
  * A listing that the full-text side of the search can find.
