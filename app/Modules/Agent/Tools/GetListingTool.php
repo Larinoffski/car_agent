@@ -60,7 +60,7 @@ final readonly class GetListingTool implements Tool
                 'id' => $dealer->id,
                 'name' => $output->text($dealer->name),
                 'city' => $output->text($dealer->city),
-                'province' => $dealer->province,
+                'province' => $output->text($dealer->province),
             ],
         ])->json, [$listing->id]);
     }

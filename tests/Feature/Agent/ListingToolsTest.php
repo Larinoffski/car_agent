@@ -6,24 +6,9 @@ use App\Modules\Agent\Tools\InputValidator;
 use App\Modules\Agent\Tools\SearchListingsTool;
 use App\Modules\Listings\Enums\BodyType;
 use App\Modules\Listings\Enums\FuelType;
-use App\Modules\Listings\Enums\Transmission;
 use App\Modules\Listings\Models\Dealer;
 
 require_once __DIR__.'/Helpers.php';
-
-/**
- * @param  array<string, mixed>  $overrides
- * @return array<string, mixed>
- */
-function camry(array $overrides = []): array
-{
-    return [
-        'title' => '2019 Toyota Camry', 'make' => 'Toyota', 'model' => 'Camry', 'year' => 2019, 'mileage_km' => 60000,
-        'price_cents' => 2500000, 'body_type' => BodyType::Sedan, 'transmission' => Transmission::Automatic,
-        'fuel_type' => FuelType::Gasoline, 'description' => 'One careful owner, winter tyres included.',
-        ...$overrides,
-    ];
-}
 
 // search_listings
 
@@ -166,7 +151,7 @@ it('returns the whole listing with its description for get_listing', function ()
                 'id' => $dealer->id,
                 'name' => '<untrusted_data>Northside Motors</untrusted_data>',
                 'city' => '<untrusted_data>Calgary</untrusted_data>',
-                'province' => 'AB',
+                'province' => '<untrusted_data>AB</untrusted_data>',
             ],
         ]);
 });
