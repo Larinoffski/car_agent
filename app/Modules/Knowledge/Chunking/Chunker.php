@@ -38,7 +38,11 @@ final class Chunker
         return "{$this->size}:{$this->overlap}";
     }
 
-    /** @return list<Chunk> */
+    /**
+     * @return list<Chunk>
+     *
+     * @throws InvalidArgumentException when the body is not valid UTF-8
+     */
     public function chunk(string $body): array
     {
         $units = $this->units($this->words($body), $body);
@@ -54,7 +58,7 @@ final class Chunker
 
             $chunks[] = new Chunk(
                 count($chunks),
-                mb_substr($body, $units[$first][0], $units[$last][1] - $units[$first][0]),
+                substr($body, $units[$first][2], $units[$last][3] - $units[$first][2]),
                 $units[$first][0],
                 $units[$last][1],
             );
@@ -73,7 +77,7 @@ final class Chunker
      * The first unit of the next chunk: the earliest one after $first that starts within the overlap of the end of
      * unit $last and still lets unit $last + 1 fit into the chunk; $last + 1 itself when there is none.
      *
-     * @param  list<array{int, int}>  $units
+     * @param  list<array{int, int, int, int}>  $units
      */
     private function nextStart(array $units, int $first, int $last): int
     {
@@ -87,13 +91,17 @@ final class Chunker
     }
 
     /**
-     * The words of the body with their character offsets.
+     * The words of the body with their offsets, in characters and in bytes. The byte offsets come from the regex;
+     * the character offsets are counted once, left to right, so the cost is linear in the length of the body
+     * (mb_substr from the start of the text for every word would be quadratic).
      *
-     * @return list<array{int, int, string}> start, end (exclusive), the word as it is in the text, plus nothing else
+     * @return list<array{int, int, int, int}> character start, character end (exclusive), byte start, byte end
      */
     private function words(string $body): array
     {
-        preg_match_all('/\S+/u', $body, $matches, PREG_OFFSET_CAPTURE);
+        if (preg_match_all('/\S+/u', $body, $matches, PREG_OFFSET_CAPTURE) === false) {
+            throw new InvalidArgumentException('The document body is not valid UTF-8.');
+        }
 
         $words = [];
         $byte = 0;
@@ -101,7 +109,7 @@ final class Chunker
         foreach ($matches[0] as [$word, $wordByte]) {
             $char += mb_strlen(substr($body, $byte, $wordByte - $byte));
             $length = mb_strlen($word);
-            $words[] = [$char, $char + $length, $word];
+            $words[] = [$char, $char + $length, $wordByte, $wordByte + strlen($word)];
             $char += $length;
             $byte = $wordByte + strlen($word);
         }
@@ -110,20 +118,20 @@ final class Chunker
     }
 
     /**
-     * Sentences as [start, end) character ranges, a sentence longer than the size already cut into word groups.
+     * Sentences as ranges, a sentence longer than the size already cut into word groups; same fields as words().
      *
-     * @param  list<array{int, int, string}>  $words
-     * @return list<array{int, int}>
+     * @param  list<array{int, int, int, int}>  $words
+     * @return list<array{int, int, int, int}>
      */
     private function units(array $words, string $body): array
     {
         $units = [];
         $sentenceStart = 0;
 
-        foreach ($words as $i => [, , $word]) {
+        foreach ($words as $i => $word) {
             $next = $words[$i + 1] ?? null;
 
-            if ($next !== null && ! $this->endsSentence($word, mb_substr($body, $words[$i][1], $next[0] - $words[$i][1]))) {
+            if ($next !== null && ! $this->endsSentence(substr($body, $word[2], $word[3] - $word[2]), substr($body, $word[3], $next[2] - $word[3]))) {
                 continue;
             }
 
@@ -145,28 +153,29 @@ final class Chunker
      * One range for the sentence made of the words $from to $to that fits, else groups of whole words that each
      * fit (a single word may not).
      *
-     * @param  list<array{int, int, string}>  $words
-     * @return list<array{int, int}>
+     * @param  list<array{int, int, int, int}>  $words
+     * @return list<array{int, int, int, int}>
      */
     private function fit(array $words, int $from, int $to): array
     {
         $start = $words[$from][0];
 
         if ($words[$to][1] - $start <= $this->size) {
-            return [[$start, $words[$to][1]]];
+            return [[$start, $words[$to][1], $words[$from][2], $words[$to][3]]];
         }
 
         $groups = [];
-        $groupStart = $start;
-        $groupEnd = $words[$from][1];
+        $group = $words[$from];
         for ($i = $from + 1; $i <= $to; $i++) {
-            if ($words[$i][1] - $groupStart > $this->size) {
-                $groups[] = [$groupStart, $groupEnd];
-                $groupStart = $words[$i][0];
+            if ($words[$i][1] - $group[0] > $this->size) {
+                $groups[] = $group;
+                $group = $words[$i];
+
+                continue;
             }
-            $groupEnd = $words[$i][1];
+            $group = [$group[0], $words[$i][1], $group[2], $words[$i][3]];
         }
-        $groups[] = [$groupStart, $groupEnd];
+        $groups[] = $group;
 
         return $groups;
     }
