@@ -30,3 +30,5 @@ Accepted
 ## Consequences
 
 The whole chat flow can be tried with `curl` and no key. The driver can mislead if mistaken for a model: it picks tools by keywords, repeats listing titles, and cannot answer a question the tools did not return text for. It is an extra class to keep in step with the tool names and the shapes of tool results; its unit tests pin those shapes.
+
+The binding refuses to resolve the stand-in when the environment is `production` (a `LogicException`), so a misconfigured deployment fails loudly instead of answering with a mock.
