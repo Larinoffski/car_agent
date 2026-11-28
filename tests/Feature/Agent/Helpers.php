@@ -3,6 +3,9 @@
 use App\Modules\Knowledge\Enums\DocumentTopic;
 use App\Modules\Knowledge\Models\DealerDocument;
 use App\Modules\Knowledge\Models\DocumentChunk;
+use App\Modules\Listings\Enums\BodyType;
+use App\Modules\Listings\Enums\FuelType;
+use App\Modules\Listings\Enums\Transmission;
 use App\Modules\Listings\Models\Dealer;
 use App\Modules\Listings\Models\Listing;
 use Illuminate\Support\Facades\DB;
@@ -39,6 +42,20 @@ function agentDocument(string $body, ?int $dealerId = null, DocumentTopic $topic
     DocumentChunk::query()->create(['document_id' => $document->id, 'position' => 0, 'content' => $body, 'start_offset' => 0, 'end_offset' => mb_strlen($body)]);
 
     return $document;
+}
+
+/**
+ * @param  array<string, mixed>  $overrides
+ * @return array<string, mixed>
+ */
+function camry(array $overrides = []): array
+{
+    return [
+        'title' => '2019 Toyota Camry', 'make' => 'Toyota', 'model' => 'Camry', 'year' => 2019, 'mileage_km' => 60000,
+        'price_cents' => 2500000, 'body_type' => BodyType::Sedan, 'transmission' => Transmission::Automatic,
+        'fuel_type' => FuelType::Gasoline, 'description' => 'One careful owner, winter tyres included.',
+        ...$overrides,
+    ];
 }
 
 /**
