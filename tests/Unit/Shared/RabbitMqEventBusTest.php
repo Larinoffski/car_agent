@@ -30,7 +30,7 @@ it('publishes a persistent mandatory message to a durable topic exchange and wai
             && $message->get('message_id') === 'evt-1'
             && json_decode($message->getBody(), true) === ['event_id' => 'evt-1', 'name' => 'lead.created', 'payload' => ['lead_id' => 7]];
     });
-    $channel->shouldReceive('wait_for_pending_acks')->once()->with(5.0);
+    $channel->shouldReceive('wait_for_pending_acks_returns')->once()->with(5.0);
 
     (new RabbitMqEventBus(fn () => $channel, 'domain_events', 5.0))->publish('lead.created', 'evt-1', ['lead_id' => 7]);
 });
@@ -45,7 +45,7 @@ it('throws when the broker returns an unroutable message', function () {
     });
     $channel->shouldReceive('basic_publish')->once();
     // The broker returns the message first, then acks it.
-    $channel->shouldReceive('wait_for_pending_acks')->once()->andReturnUsing(function () use (&$listener) {
+    $channel->shouldReceive('wait_for_pending_acks_returns')->once()->andReturnUsing(function () use (&$listener) {
         $listener(312, 'NO_ROUTE', 'domain_events', 'lead.created', new AMQPMessage('{}'));
     });
 
@@ -62,7 +62,7 @@ it('does not carry a returned flag over to the next publish', function () {
     $channel->shouldReceive('set_return_listener')->andReturnUsing(function (callable $callback) use (&$listener) {
         $listener = $callback;
     });
-    $channel->shouldReceive('wait_for_pending_acks')->andReturnUsing(function () use (&$listener, &$returnNext) {
+    $channel->shouldReceive('wait_for_pending_acks_returns')->andReturnUsing(function () use (&$listener, &$returnNext) {
         if ($returnNext) {
             $returnNext = false;
             $listener(312, 'NO_ROUTE', 'domain_events', 'a', new AMQPMessage('{}'));
@@ -78,7 +78,7 @@ it('does not carry a returned flag over to the next publish', function () {
 it('throws when the broker does not confirm in time', function () {
     $channel = amqpChannel();
     $channel->shouldReceive('basic_publish');
-    $channel->shouldReceive('wait_for_pending_acks')->once()->with(2.5)->andThrow(new AMQPTimeoutException('timed out'));
+    $channel->shouldReceive('wait_for_pending_acks_returns')->once()->with(2.5)->andThrow(new AMQPTimeoutException('timed out'));
 
     expect(fn () => (new RabbitMqEventBus(fn () => $channel, 'domain_events', 2.5))->publish('lead.created', 'evt-1', []))
         ->toThrow(RuntimeException::class, 'confirm');
@@ -87,7 +87,7 @@ it('throws when the broker does not confirm in time', function () {
 it('opens the channel once and reuses it while it is open', function () {
     $opened = 0;
     $channel = amqpChannel();
-    $channel->shouldReceive('basic_publish', 'wait_for_pending_acks');
+    $channel->shouldReceive('basic_publish', 'wait_for_pending_acks_returns');
 
     $bus = new RabbitMqEventBus(function () use (&$opened, $channel) {
         $opened++;
@@ -104,7 +104,7 @@ it('reopens the channel after it was closed', function () {
     $opened = 0;
     $channel = Mockery::mock(AMQPChannel::class);
     $channel->shouldReceive('is_open')->andReturn(false);
-    $channel->shouldReceive('exchange_declare', 'set_nack_handler', 'set_return_listener', 'confirm_select', 'basic_publish', 'wait_for_pending_acks');
+    $channel->shouldReceive('exchange_declare', 'set_nack_handler', 'set_return_listener', 'confirm_select', 'basic_publish', 'wait_for_pending_acks_returns');
 
     $bus = new RabbitMqEventBus(function () use (&$opened, $channel) {
         $opened++;

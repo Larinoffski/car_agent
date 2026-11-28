@@ -47,7 +47,7 @@ final class RabbitMqEventBus implements EventBus
         $channel->basic_publish($message, $this->exchange, $name, true);
 
         try {
-            $channel->wait_for_pending_acks($this->confirmTimeout);
+            $channel->wait_for_pending_acks_returns($this->confirmTimeout);
         } catch (AMQPTimeoutException $e) {
             throw new RuntimeException("RabbitMQ did not confirm event [{$eventId}] within {$this->confirmTimeout}s.", 0, $e);
         }
