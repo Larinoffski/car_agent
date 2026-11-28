@@ -8,6 +8,7 @@ use App\Modules\Listings\Enums\ListingStatus;
 use App\Modules\Listings\Enums\Transmission;
 use Carbon\CarbonImmutable;
 use Database\Factories\ListingFactory;
+use Illuminate\Database\Eloquent\Builder;
 use Illuminate\Database\Eloquent\Factories\HasFactory;
 use Illuminate\Database\Eloquent\Model;
 use Illuminate\Database\Eloquent\Relations\BelongsTo;
@@ -37,6 +38,13 @@ class Listing extends Model
     /** @use HasFactory<ListingFactory> */
     use HasFactory;
 
+    /** Every column but `embedding`: a 256-dimension vector is several KB of text that no read path shows. */
+    private const array COLUMNS_WITHOUT_EMBEDDING = [
+        'id', 'dealer_id', 'make', 'model', 'year', 'mileage_km', 'price_cents', 'body_type', 'transmission',
+        'fuel_type', 'title', 'description', 'status', 'embedding_model', 'embedding_hash', 'embedded_at',
+        'created_at', 'updated_at',
+    ];
+
     protected $fillable = [
         'dealer_id', 'make', 'model', 'year', 'mileage_km', 'price_cents',
         'body_type', 'transmission', 'fuel_type', 'title', 'description', 'status',
@@ -57,6 +65,14 @@ class Listing extends Model
             'created_at' => 'immutable_datetime',
             'updated_at' => 'immutable_datetime',
         ];
+    }
+
+    /**
+     * @param  Builder<Listing>  $query
+     */
+    public function scopeWithoutEmbedding(Builder $query): void
+    {
+        $query->select(self::COLUMNS_WITHOUT_EMBEDDING);
     }
 
     /** @return BelongsTo<Dealer, $this> */

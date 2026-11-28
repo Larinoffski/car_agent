@@ -38,6 +38,7 @@ final class ListingVectorSearch
         $matches = $this->vectors->nearest('listings', $vector, $limit, $filter);
 
         $listings = Listing::query()
+            ->withoutEmbedding()
             ->with('dealer')
             ->whereIn('id', array_map(static fn ($match): int => (int) $match->key, $matches))
             ->get()
