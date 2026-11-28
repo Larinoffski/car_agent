@@ -64,3 +64,18 @@ it('is not recomputed into a different value by an embedding update', function (
 
     expect(DB::scalar('SELECT search_vector::text FROM listings WHERE id = ?', [$listing->id]))->toBe($before);
 });
+
+it('was generated with the text search configuration that the queries use', function () {
+    $expression = DB::scalar(<<<'SQL'
+        SELECT pg_get_expr(d.adbin, d.adrelid) FROM pg_attrdef d
+        JOIN pg_attribute a ON a.attrelid = d.adrelid AND a.attnum = d.adnum
+        WHERE d.adrelid = 'listings'::regclass AND a.attname = 'search_vector'
+        SQL);
+    $config = config()->string('search.fulltext.config');
+
+    // The migration fixes the configuration for good; changing search.fulltext.config without a migration that
+    // recreates the column would make queries parse with one configuration and documents with another.
+    expect($expression)->toContain("'{$config}'::regconfig");
+    expect(preg_match_all("/'(\\w+)'::regconfig/", (string) $expression, $m))->toBeGreaterThan(0)
+        ->and(array_unique($m[1]))->toBe([$config]);
+});
