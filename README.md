@@ -84,6 +84,19 @@ make retrieval-eval                                                             
 
 `hybrid` is computed in PostgreSQL and needs `VECTOR_STORE=pgvector`: under another vector store the default mode answers 500 (JSON, with a message naming the store) instead of degrading, so such a deployment must ask for `mode=fulltext` or `mode=vector` explicitly. The embedder is the fake, lexical one, so the metrics compare configurations on synthetic data and say nothing about semantic quality: read the tables and their limits in [docs/retrieval-eval.md](docs/retrieval-eval.md).
 
+### GraphQL
+
+The same search is offered over GraphQL at `POST /graphql` (ADR 0060), so a client chooses the fields and the depth. The schema is `graphql/schema.graphql`; it is not part of the OpenAPI contract. The rules, the scores and the rate limit are those of `GET /api/v1/listings/search`.
+
+```sh
+curl -s -X POST http://127.0.0.1:8080/graphql -H 'Content-Type: application/json' -d '{
+  "query": "query($f: ListingFilter) { searchListings(query: \"heated seats suv\", mode: HYBRID, filter: $f, limit: 3) { id score title bodyType dealer { name city province } } }",
+  "variables": {"f": {"make": "Toyota"}}
+}'
+```
+
+Errors come back as an `errors` list with HTTP 200 (`extensions.validation` names the invalid arguments); a batch, a query deeper than 2 levels or more complex than 60 is refused. Introspection (`{ __schema { queryType { name } } }`) works in the `local` and `testing` environments only. Only the listing search is offered; the chat and its confirmations stay on REST.
+
 ## Dealer documents and retrieval (RAG)
 
 Dealer documents (warranty, trade-in, financing, service, returns) are cut into chunks, embedded and searched; the endpoint answers a question with passages and the citation of each (document, dealer, topic, chunk, character offsets). It is the retrieval half of RAG; a later stage generates the answer.
