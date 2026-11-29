@@ -142,6 +142,12 @@ The contract is `openapi/openapi.yaml`; it changes before the code does (ADR 002
 
 Feature tests in `tests/Feature/Api` check every response against the contract (ADR 0041).
 
+### GraphQL
+
+`POST /graphql` (Lighthouse, ADR 0060) offers one read path next to REST: `searchListings(query, mode, filter, limit)`, the same search as `GET /api/v1/listings/search` with the same rules and scores, returning `ListingHit` objects with a nested `Dealer`, so the client chooses fields and depth. The schema is `graphql/schema.graphql`; it is not part of `openapi/openapi.yaml`. The resolver (`app/Modules/Listings/GraphQL/SearchListings.php`) validates with the rules the REST requests use (`ListingSearchRules`, `UnsafeText`), calls `ListingSearch`, and shows hits through `ListingSearchHitResource`. Limits (`config/lighthouse.php`): query depth 2, complexity 60 (a search costs 25), no batches (400) and no multipart bodies (415), introspection only in `local` and `testing`, no IDE route, and the limiter `listing-search` shared with the REST search. Every response is JSON; errors carry no trace unless `APP_DEBUG` is on.
+
+What it deliberately does not cover: the other read endpoints (list, show, knowledge search), the chat and the confirmation of actions (commands stay on REST, the primary contract), mutations and subscriptions, authentication (the endpoint is public like the REST read API, ADR 0037).
+
 ## Synthetic data
 
 `make seed` (`php artisan listings:seed`) replaces dealers, listings and leads with deterministic synthetic data (ADR 0042): options `--count` (default 20000), `--dealers` (200), `--seed` (1), `--chunk` (1000, at most 4000), `--force` (required outside local and testing). The dealer documents and their chunks refer to dealers, so it deletes them as well. `make seed-docs` writes the documents afterwards.
