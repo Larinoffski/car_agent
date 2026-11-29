@@ -22,9 +22,9 @@ return Application::configure(basePath: dirname(__DIR__))
         );
     })
     ->withExceptions(function (Exceptions $exceptions): void {
-        // Every /api response is JSON, errors included, whatever the Accept header says (ADR 0038).
+        // Every /api response and every /graphql response is JSON, errors included, whatever the Accept header says (ADR 0038).
         $exceptions->shouldRenderJsonWhen(
-            fn (Request $request, Throwable $e): bool => $request->is('api/*') || $request->expectsJson(),
+            fn (Request $request, Throwable $e): bool => $request->is('api/*', 'graphql') || $request->expectsJson(),
         );
     })->create()
     // Configuration comes from the container environment; there is no dotenv file (ADR 0004).
