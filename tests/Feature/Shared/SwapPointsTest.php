@@ -17,6 +17,9 @@ use App\Shared\Llm\StopReason;
 use App\Shared\Llm\TextBlock;
 use App\Shared\Llm\Usage;
 use App\Shared\Search\ElasticsearchScoutEngine;
+use App\Shared\Translation\GlossaryTranslator;
+use App\Shared\Translation\LlmTranslator;
+use App\Shared\Translation\Translator;
 use App\Shared\VectorStore\ElasticsearchVectorStore;
 use App\Shared\VectorStore\PgvectorStore;
 use App\Shared\VectorStore\QdrantVectorStore;
@@ -47,6 +50,8 @@ it('binds the configured implementation', function (string $contract, string $ke
     'llm: rule_based' => [LlmClient::class, 'llm.provider', 'rule_based', RuleBasedLlmClient::class],
     'llm: anthropic' => [LlmClient::class, 'llm.provider', 'anthropic', AnthropicLlmClient::class],
     'llm: openai' => [LlmClient::class, 'llm.provider', 'openai', OpenAiLlmClient::class],
+    'translator: glossary' => [Translator::class, 'translation.provider', 'glossary', GlossaryTranslator::class],
+    'translator: llm' => [Translator::class, 'translation.provider', 'llm', LlmTranslator::class],
     'event bus: log' => [EventBus::class, 'eventbus.driver', 'log', LogEventBus::class],
     'event bus: rabbitmq' => [EventBus::class, 'eventbus.driver', 'rabbitmq', RabbitMqEventBus::class],
 ]);
@@ -56,11 +61,13 @@ it('defaults to the implementations that need no optional service or secret', fu
         ->and(config('embedding.provider'))->toBe('fake')
         ->and(config('embedding.dimensions'))->toBe(256)
         ->and(config('llm.provider'))->toBe('fake')
+        ->and(config('translation.provider'))->toBe('glossary')
         ->and(config('eventbus.driver'))->toBe('log')
         ->and(config('scout.driver'))->toBe('database')
         ->and(app(VectorStore::class))->toBeInstanceOf(PgvectorStore::class)
         ->and(app(Embedder::class))->toBeInstanceOf(FakeEmbedder::class)
         ->and(app(LlmClient::class))->toBeInstanceOf(FakeLlmClient::class)
+        ->and(app(Translator::class))->toBeInstanceOf(GlossaryTranslator::class)
         ->and(app(EventBus::class))->toBeInstanceOf(LogEventBus::class);
 });
 
@@ -70,6 +77,7 @@ it('rejects an unknown driver name', function (string $contract, string $key) {
     [VectorStore::class, 'vector.store'],
     [Embedder::class, 'embedding.provider'],
     [LlmClient::class, 'llm.provider'],
+    [Translator::class, 'translation.provider'],
     [EventBus::class, 'eventbus.driver'],
 ])->throws(InvalidArgumentException::class, 'Unknown value');
 

@@ -14,6 +14,9 @@ use App\Shared\Llm\FakeLlmClient;
 use App\Shared\Llm\LlmClient;
 use App\Shared\Llm\OpenAiLlmClient;
 use App\Shared\Search\ElasticsearchScoutEngine;
+use App\Shared\Translation\GlossaryTranslator;
+use App\Shared\Translation\LlmTranslator;
+use App\Shared\Translation\Translator;
 use App\Shared\VectorStore\ElasticsearchVectorStore;
 use App\Shared\VectorStore\PgvectorStore;
 use App\Shared\VectorStore\QdrantVectorStore;
@@ -51,6 +54,13 @@ class SharedServiceProvider extends ServiceProvider
             'fake' => new FakeEmbedder(config()->integer('embedding.dimensions')),
             'openai' => new OpenAiEmbedder,
             default => self::unknown('EMBEDDING_PROVIDER'),
+        });
+
+        // The glossary is read from its files once per worker; the translator holds no per-request state.
+        $this->app->singleton(Translator::class, fn (): Translator => match (self::setting('translation.provider')) {
+            'glossary' => GlossaryTranslator::fromFiles(self::glossaries()),
+            'llm' => new LlmTranslator,
+            default => self::unknown('TRANSLATION_PROVIDER'),
         });
 
         // The fake holds a scripted queue and the recorded requests: per-request state, so it is scoped.
@@ -100,6 +110,15 @@ class SharedServiceProvider extends ServiceProvider
     {
         /** @var array<string, array{table: string, key: string, column: string}> */
         return config('vector.collections');
+    }
+
+    /**
+     * @return array<string, string>
+     */
+    private static function glossaries(): array
+    {
+        /** @var array<string, string> */
+        return config('translation.glossaries');
     }
 
     private static function rabbitMqChannel(): AMQPChannel
