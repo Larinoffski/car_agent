@@ -19,7 +19,7 @@ trait RejectsUnsafeText
         foreach ($fields as $field) {
             $value = $this->input($field);
 
-            if (is_string($value) && (str_contains($value, "\0") || ! mb_check_encoding($value, 'UTF-8'))) {
+            if (UnsafeText::in($value)) {
                 $validator->errors()->add($field, "The $field field must be valid text.");
             }
         }
@@ -38,7 +38,7 @@ trait RejectsUnsafeText
         foreach ($fields as $field) {
             $value = $raw[$field] ?? null;
 
-            if (is_string($value) && (str_contains($value, "\0") || ! mb_check_encoding($value, 'UTF-8'))) {
+            if (UnsafeText::in($value)) {
                 $validator->errors()->add($field, "The $field field must be valid text.");
             }
         }

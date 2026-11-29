@@ -2,11 +2,8 @@
 
 namespace App\Modules\Listings\Http\Requests;
 
-use App\Modules\Listings\Enums\BodyType;
-use App\Modules\Listings\Enums\FuelType;
-use App\Modules\Listings\Enums\Transmission;
+use App\Modules\Listings\Search\ListingSearchRules;
 use App\Shared\Http\RejectsUnsafeText;
-use Illuminate\Validation\Rule;
 
 /**
  * The equality filters that GET /api/v1/listings and GET /api/v1/listings/search share, and (through
@@ -20,13 +17,6 @@ trait ValidatesListingFilters
     /** @return array<string, list<mixed>> */
     private function filterRules(): array
     {
-        return [
-            'make' => ['nullable', 'string', 'max:64'],
-            'model' => ['nullable', 'string', 'max:64'],
-            'body_type' => ['nullable', Rule::enum(BodyType::class)],
-            'transmission' => ['nullable', Rule::enum(Transmission::class)],
-            'fuel_type' => ['nullable', Rule::enum(FuelType::class)],
-            'dealer_id' => ['nullable', 'integer', 'between:1,2147483647'],
-        ];
+        return ListingSearchRules::filters();
     }
 }
