@@ -6,6 +6,8 @@ use App\Shared\Llm\AnthropicLlmClient;
 use App\Shared\Llm\LlmRequest;
 use App\Shared\Llm\OpenAiLlmClient;
 use App\Shared\Search\ElasticsearchScoutEngine;
+use App\Shared\Translation\Language;
+use App\Shared\Translation\LlmTranslator;
 use App\Shared\VectorStore\ElasticsearchVectorStore;
 use App\Shared\VectorStore\QdrantVectorStore;
 use Laravel\Scout\Builder;
@@ -24,6 +26,8 @@ it('fails loudly naming the driver when a stub is used', function (Closure $call
     'openai model' => [fn () => (new OpenAiEmbedder)->model(), 'openai'],
     'anthropic chat' => [fn () => (new AnthropicLlmClient)->chat(new LlmRequest('m', '', [])), 'anthropic'],
     'openai chat' => [fn () => (new OpenAiLlmClient)->chat(new LlmRequest('m', '', [])), 'openai'],
+    'llm translate' => [fn () => (new LlmTranslator)->translate(['a'], Language::En, Language::Es), 'llm'],
+    'llm translator model' => [fn () => (new LlmTranslator)->model(Language::Es), 'llm'],
     'elasticsearch scout update' => [fn () => (new ElasticsearchScoutEngine)->update(collect()), 'elasticsearch'],
     'elasticsearch scout search' => [fn () => (new ElasticsearchScoutEngine)->search(new Builder(new stdClass, 'q')), 'elasticsearch'],
 ]);
