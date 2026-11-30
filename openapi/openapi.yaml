@@ -709,7 +709,10 @@ components:
         A language of the application. `en` is the language the listings are written in; `fr` (French) and `es`
         (Spanish) are translations made at write time.
     ListingTranslation:
-      description: The translation of a listing that a search in French or Spanish matched.
+      description: >-
+        The translation of a listing that a search in French or Spanish matched. The text comes from a glossary
+        stand-in, not from fluent machine translation, and can be stale until `listings:translate` runs again after
+        a listing changes.
       type: object
       required: [language, title, description]
       properties:

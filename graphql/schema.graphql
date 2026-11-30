@@ -103,7 +103,7 @@ type ListingHit {
   "The language that was searched."
   language: Language!
 
-  "For a search in FR or ES, the translation that matched; `title` and `description` below stay the English original. Null for EN."
+  "For a search in FR or ES, the translation that matched; `title` and `description` below stay the English original. Null for EN. The text comes from a glossary stand-in, is not fluent machine translation, and can be stale until `listings:translate` runs again after a listing changes."
   translation: ListingTranslation
 
   make: String!
