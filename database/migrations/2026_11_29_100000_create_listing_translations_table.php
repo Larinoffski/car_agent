@@ -51,8 +51,10 @@ return new class extends Migration
 
         DB::statement('CREATE INDEX listing_translations_search_vector_gin ON listing_translations USING gin (search_vector)');
 
-        // One HNSW index for all languages: a search filters on `language`, which the iterative scan of ADR 0044
-        // copes with. A partial index per language would need the language to be a literal in the query.
+        // One HNSW index for all languages: a search filters on `language` (and on listing columns through a join).
+        // Measured in docs/multilingual.md: the unfiltered French search uses this index; with a selective filter the
+        // planner does not and reads the matching listings exactly. A partial index per language would need the
+        // language to be a literal in the query.
         $m = config()->integer('vector.pgvector.hnsw.m');
         $efConstruction = config()->integer('vector.pgvector.hnsw.ef_construction');
 
