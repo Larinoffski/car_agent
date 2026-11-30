@@ -76,4 +76,14 @@ return [
         'conversation_days' => (int) env('AGENT_CONVERSATION_RETENTION_DAYS', 30),
     ],
 
+    /*
+    | The answer judge (ADR 0067): the model it asks, the output limit of its call, and the score from which an answer
+    | passes. Plumbing only: no real model has scored an answer, so 'pass_score' is a placeholder, not a calibrated value.
+    */
+    'judge' => [
+        'model' => env('AGENT_JUDGE_MODEL', 'default'),
+        'max_output_tokens' => (int) env('AGENT_JUDGE_MAX_OUTPUT_TOKENS', 512),
+        'pass_score' => (int) env('AGENT_JUDGE_PASS_SCORE', 4),
+    ],
+
 ];
