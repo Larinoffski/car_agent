@@ -45,7 +45,7 @@ There is no `.env` in the application root.
    | Key | How to get |
    |---|---|
    | `DB_PASSWORD` | any value, e.g. `openssl rand -base64 24`; set before the first `make up` |
-   | `APP_KEY` | `make artisan CMD="key:generate --show"` after the first `make up`, then `make up` again |
+   | `APP_KEY` | `base64:` followed by `openssl rand -base64 32`, set before the first `make up`: compose refuses every command while it is empty (ADR 0025), so the stack cannot generate it for you. `make artisan CMD="key:generate --show"` prints a key of the same form once a stack is up. |
 
 3. Optional real keys, only if you have them (not needed to run the stack, see `mock.env`):
 
