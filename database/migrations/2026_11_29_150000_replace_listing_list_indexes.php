@@ -6,8 +6,8 @@ use Illuminate\Support\Facades\DB;
 /**
  * The indexes of GET /api/v1/listings, chosen by the before and after plans in docs/db-performance.md (ADR 0070).
  *
- * Added: the two cursor orderings and a dealer's newest listings, each only over active listings (the endpoint never
- * reads the others), and (make, model, year). Dropped: the two cursor indexes over all listings, which the partial ones
+ * Added: the two cursor orderings, a dealer's newest listings and the three low-selectivity filters, each only over active
+ * listings (the endpoint never reads the others), and (make, model, year). Dropped: the two cursor indexes over all listings, which the partial ones
  * replace. `listings_dealer_id_index` stays: it is what the foreign key needs to delete a dealer's listings, sold ones included.
  *
  * Safe on a populated table: every index is built and dropped CONCURRENTLY, which cannot run in a transaction. A build that
@@ -24,6 +24,7 @@ return new class extends Migration
         'listings_active_price_idx' => "ON listings (price_cents, id) WHERE status = 'active'",
         'listings_active_dealer_created_idx' => "ON listings (dealer_id, created_at, id) WHERE status = 'active'",
         'listings_make_model_year_idx' => 'ON listings (make, model, year)',
+        'listings_active_spec_idx' => "ON listings (body_type, fuel_type, transmission) WHERE status = 'active'",
     ];
 
     /** @var array<string, string> the two indexes of the create_listings_table migration, under the names Laravel gave them */
