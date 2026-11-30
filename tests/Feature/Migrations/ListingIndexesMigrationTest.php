@@ -7,7 +7,7 @@ use Illuminate\Support\Facades\DB;
 // The migration builds its indexes CONCURRENTLY, which cannot run in a transaction, so these tests do not use
 // RefreshDatabase: they call the migration directly and clean up by hand, like the tests in Feature/Concurrency.
 
-const NEW_INDEXES = ['listings_active_created_idx', 'listings_active_price_idx', 'listings_active_dealer_created_idx', 'listings_make_model_year_idx'];
+const NEW_INDEXES = ['listings_active_created_idx', 'listings_active_price_idx', 'listings_active_dealer_created_idx', 'listings_make_model_year_idx', 'listings_active_spec_idx'];
 const OLD_INDEXES = ['listings_created_at_id_index', 'listings_price_cents_id_index'];
 
 function listingIndexMigration(): Migration
@@ -92,4 +92,10 @@ it('can run again over what a run that stopped half-way left behind, including a
         expect($indexes)->toHaveKey($name)->and($indexes[$name])->toBeTrue();
     }
     expect(DB::selectOne("SELECT indexdef FROM pg_indexes WHERE indexname = 'listings_make_model_year_idx'")->indexdef)->not->toContain('UNIQUE');
+});
+
+it('makes the index of the body type, fuel type and transmission partial on active listings too', function () {
+    $definition = DB::selectOne("SELECT indexdef FROM pg_indexes WHERE indexname = 'listings_active_spec_idx'")->indexdef;
+
+    expect($definition)->toContain('(body_type, fuel_type, transmission)')->toContain("status)::text = 'active'");
 });
