@@ -174,3 +174,16 @@ it('records only the class of a failure that is not an LlmException, never its m
     $row = lastCall();
     expect($row['error_class'])->toBe('RuntimeException')->and($row['error_message'])->toBeNull();
 });
+
+it('keeps at most 20 tool names, each cut to 64 characters', function () {
+    $blocks = [];
+    foreach (range(1, 30) as $i) {
+        $blocks[] = new ToolUseBlock("t{$i}", $i === 1 ? str_repeat('x', 100) : "tool_{$i}", []);
+    }
+    $inner = (new FakeLlmClient)->push(new LlmResponse($blocks, StopReason::ToolUse, new Usage(1, 1), 'm'));
+
+    tracing($inner)->chat(traceRequest());
+
+    $names = json_decode((string) lastCall()['tool_names'], true);
+    expect($names)->toHaveCount(20)->and($names[0])->toBe(str_repeat('x', 64))->and($names[19])->toBe('tool_20');
+});
