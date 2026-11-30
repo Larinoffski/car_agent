@@ -31,12 +31,12 @@ Queries 4, 9 and 11 were added after the first run showed that the first set was
 
 ## Before and after
 
-200000 listings, 15 timed runs per query, warm cache. "Buffers" is hit plus read. The plans are in the next table.
+200000 listings, 15 timed runs per query, warm cache. "Buffers" is hit plus read. The plans are in the next table. Query 2 "after" is the state after the row-value bound in `ListingController` (see "The deep cursor page"); with the indexes alone it read 100022 rows, 100405 buffers and took 135.0 ms. The bench database was built again for that measurement (the same seeder and size; the data is random, so the other rows of the set came out within a few buffers of the table, with the same plans).
 
 | Query | Rows read before | Buffers before | ms before | Rows read after | Buffers after | ms after |
 |---|---|---|---|---|---|---|
 | 1 newest, first page | 26 | 29 | 0.014 | 21 | 24 | 0.012 |
-| 2 deep cursor page | 111194 | 111765 | 156.9 | 100022 | 100405 | 135.0 |
+| 2 deep cursor page | 111194 | 111765 | 156.9 | 21 | 25 | 0.017 |
 | 3 make + model + year range | 3250 | 3270 | 1.17 | 1505 | 1452 | 0.98 |
 | 4 make + model + one year | 200001 | 20054 | 28.5 | 203 | 204 | 0.13 |
 | 5 body type + fuel type | 463 | 468 | 0.18 | 412 | 417 | 0.11 |
@@ -50,7 +50,7 @@ Queries 4, 9 and 11 were added after the first run showed that the first set was
 
 | Query | Plan before | Plan after |
 |---|---|---|
-| 1, 2, 5, 7, 8 | Index Scan `listings_created_at_id_index` | Index Scan `listings_active_created_idx` |
+| 1, 2, 5, 7, 8 | Index Scan `listings_created_at_id_index` | Index Scan `listings_active_created_idx` (for 2 with the cursor row as the index condition, not a filter) |
 | 6, 11 | Index Scan `listings_price_cents_id_index` | Index Scan `listings_active_price_idx` |
 | 3 | Index Scan `listings_created_at_id_index` | Sort, Bitmap Heap Scan, Bitmap Index Scan `listings_make_model_year_idx` |
 | 4 | Gather Merge, Sort, parallel Seq Scan | Sort, Bitmap Heap Scan, Bitmap Index Scan `listings_make_model_year_idx` |
@@ -72,11 +72,15 @@ Kept, each because it pays for a query of the set:
 | `listings_active_dealer_created_idx` `(dealer_id, created_at, id) WHERE status = 'active'` | 10 | 3406 rows to 21, 1.3 ms to 0.013 ms | 7152 kB | 300 and 324 ms |
 | `listings_active_spec_idx` `(body_type, fuel_type, transmission) WHERE status = 'active'` | 9 | 223.7 ms to 1.1 ms: with it the planner combines it with the make index and finds that nothing matches. It changes no other query of the set. | 1288 kB | 347 and 355 ms |
 
+Keeping `listings_active_spec_idx` is a judgement call, not a measured win on real data. It pays for one query of the set, and that query returns an empty result on synthetic data (Teslas are all automatic, so `make=Tesla&transmission=manual` matches nothing); whether real traffic sends such queries is unknown. Extended statistics fixed the same query without any write cost (next section) and were rejected only because they cover one pair of columns. If the index is dropped the other four stay valid, and the cost of keeping it is 1288 kB and one more index to maintain on every write.
+
 `listings_dealer_id_index` stays: the foreign key needs an index on the whole column to delete a dealer's listings (sold ones included), which the partial dealer index cannot do. `listings_pkey`, the HNSW index and the GIN index are not part of this decision.
 
 The two old cursor indexes are dropped in the same migration: nothing but `ListingController` orders listings by `created_at` or `price_cents`, and it always filters on `status = 'active'`, so no query needs the sold rows in them. After the drop every query of the set was measured again (the table above): none read more rows or buffers than before. Whether the planner uses a partial index when the status is a bound parameter was checked with `PREPARE` and seven executions, past the five that PostgreSQL plans with the values: the partial index was used each time.
 
-Write cost, for sets of indexes on the scratch table, 100000 rows, median of three, two passes: 509 and 515 ms for the old three (`created`, `price`, `dealer_id`), 800 and 840 ms for the new `created`, `price`, `make_model_year` and `dealer_created` plus `dealer_id` (the body-type composite was measured alone, 347 and 355 ms, and adds about as much again), against 187 and 197 ms for the primary key alone. That is roughly one to two microseconds per row for each index, and the scratch table has no HNSW or GIN index, which cost much more per row on the real table, so the relative increase on `listings` is smaller than the 60 percent seen here (old three to the new four plus `dealer_id`); it was not measured with them. Marking a listing sold (`listings:mark-sold`) moves it out of the partial indexes.
+Write cost, for sets of indexes on the scratch table, 100000 rows, median of three, two passes: 509 and 515 ms for the old three (`created`, `price`, `dealer_id`), 800 and 840 ms for the new `created`, `price`, `make_model_year` and `dealer_created` plus `dealer_id` (the body-type composite was measured alone, 347 and 355 ms, and adds about as much again), against 187 and 197 ms for the primary key alone. That is roughly one to two microseconds per row for each index. The scratch table has no HNSW or GIN index, which cost much more per row on the real table, so the real relative cost of the new indexes on `listings` is unmeasured: it is probably smaller than the 60 percent seen here (old three to the new four plus `dealer_id`), but that is an expectation, not a figure.
+
+Marking a listing sold (`listings:mark-sold`) updates `status`, a column that appears in the predicates of four of the partial indexes (and in the spec index). PostgreSQL does not make an update HOT when it changes a column used in an index predicate, so the new row version gets an entry in every index of the table (the HNSW and GIN indexes included). Its cost was not measured; marking sold is rare next to inserts and reads.
 
 ## What did not get an index, and why
 
@@ -89,20 +93,29 @@ Write cost, for sets of indexes on the scratch table, 100000 rows, median of thr
 | An index on `mileage_km` | not built: query 7 reads 104 rows | no |
 | `(created_at, id)` as a covering index | not built; the endpoint reads the whole row, so a heap fetch is needed anyway | no |
 
-## Not solved by an index: the deep cursor page
+## The deep cursor page: fixed by the query, not by an index
 
-Query 2 reads 100022 rows to return 21, 135 ms, and no index changes that. Laravel's `cursorPaginate` writes the position as `(created_at < ? OR (created_at = ? AND id < ?))`, which PostgreSQL cannot use as a bound on a btree: it walks the index from the newest listing and discards every row before the cursor, and the cost grows with the depth. The same page written as a row comparison, `(created_at, id) < (?, ?)`, uses the index as the starting point. Measured by hand on the same database and the same cursor with the endpoint's column list (these two statements were written by hand, they are not captured from the controller):
+With the indexes alone, query 2 read 100022 rows to return 21, 135 ms, and no index changes that. Laravel's `cursorPaginate` writes the position as `(created_at < ? OR (created_at = ? AND id < ?))`, which PostgreSQL cannot use as a bound on a btree: it walks the index from the newest listing and discards every row before the cursor, and the cost grows with the depth. The same position written as a row comparison, `(created_at, id) < (?, ?)`, uses the index as the starting point. Measured by hand on the same database and the same cursor with the endpoint's column list:
 
 | Form | Plan | Rows removed by filter | Buffers | Execution time |
 |---|---|---|---|---|
 | `created_at < ? OR (created_at = ? AND id < ?)` | Index Scan Backward, filter | 100001 | 100405 (hit plus read) | 137 ms warm |
 | `(created_at, id) < (?, ?)` | Index Scan Backward, Index Cond | 0 | 24 | 0.017 ms warm |
 
-Fixing it means building the cursor condition in `ListingController` (or a pagination class) instead of taking it from `cursorPaginate`, and keeping the opaque cursor and the response format that `openapi/openapi.yaml` describes. That is a change of the query, not an index; it was left out of this stage and is the largest open item here.
+What fixed it is a change of the query, and no index: `ListingController::index` keeps `cursorPaginate`, the opaque cursor, the response and the validation of `ListingIndexRequest`, and when the request carries a cursor (which has passed that validation) it adds the row comparison next to Laravel's predicate: `(created_at, id) < (?, ?)` for `newest`, `(price_cents, id) > (?, ?)` for `price_asc`, `(price_cents, id) < (?, ?)` for `price_desc`. The direction is read from the cursor itself: a cursor that points to the next items takes the operator of the sort, a cursor that points back (`prev`) takes the mirror of it. Laravel's predicate stays as a cheap filter and the two are equivalent, so the page and its cursors are identical; `tests/Feature/Api/ListingRowValueCursorTest.php` pages through rows that tie on `created_at` and on `price_cents` forwards and backwards for the three sorts and compares every page and cursor with `cursorPaginate` alone.
+
+Measured through the controller on the 200000-row bench database (`make explain`, which captures the SQL of the endpoint, so it includes the bound), the deep page of the newest-first order:
+
+| | Plan | Rows read | Buffers (hit plus read) | Median of 15 runs |
+|---|---|---|---|---|
+| without the bound | Index Scan `listings_active_created_idx`, filter | 100022 | 100524 | 133.3 ms |
+| with the bound | Index Scan `listings_active_created_idx`, row comparison as index condition | 21 | 25 | 0.017 ms |
+
+The price sorts use the same form on `listings_active_price_idx`; only the newest-first deep page is in the query set.
 
 ## The migration
 
-`2026_11_29_150000_replace_listing_list_indexes.php` builds the five indexes with `CREATE INDEX CONCURRENTLY` first and then drops the two old ones with `DROP INDEX CONCURRENTLY`, outside a transaction (`$withinTransaction = false`), so writes continue during the build. A build that fails (a crash, a cancelled run, a deadlock with another session) leaves an invalid index of that name; the next run finds it in `pg_index`, drops it and builds it again, and leaves a valid one alone, so the migration can be run again after any failure half-way (tested with a real invalid index). `down()` builds the two old indexes back and drops the five. On the 200000-row bench database up took 0.6 to 0.8 s; on the 20000-row local database 0.1 s. The migration was also applied to the local `car_agent` database with `migrate --path`: the counts (20000 listings, 40000 translations, 54 documents, 20000 embeddings) and `pg_index.indisvalid` were checked afterwards.
+`2026_11_29_150000_replace_listing_list_indexes.php` builds the five indexes with `CREATE INDEX CONCURRENTLY` first and then drops the two old ones with `DROP INDEX CONCURRENTLY`, outside a transaction (`$withinTransaction = false`), so writes continue during the build. A build that fails (a crash, a cancelled run, a deadlock with another session) leaves an invalid index of that name; the next run finds it in `pg_index`, drops it and builds it again, and leaves a valid one alone, so the migration can be run again after any failure half-way (tested with a real invalid index). An invalid index is also the in-progress state of a concurrent build, so two `migrate` runs at the same time would drop each other's build: run it as a single deploy step. `CREATE INDEX CONCURRENTLY` and `DROP INDEX CONCURRENTLY` wait for transactions that are older than the statement, and there is no timeout here, so a long transaction on `listings` delays the migration for as long as it lasts. `down()` builds the two old indexes back and drops the five. On the 200000-row bench database up took 0.6 to 0.8 s; on the 20000-row local database 0.1 s. The migration was also applied to the local `car_agent` database with `migrate --path`: the counts (20000 listings, 40000 translations, 54 documents, 20000 embeddings) and `pg_index.indisvalid` were checked afterwards.
 
 ## Reading the numbers honestly
 
