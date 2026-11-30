@@ -16,6 +16,7 @@ use App\Shared\Llm\TextBlock;
 use App\Shared\Llm\ToolResultBlock;
 use App\Shared\Llm\ToolUseBlock;
 use App\Shared\Llm\Usage;
+use App\Shared\StandIn;
 use App\Shared\Translation\Language;
 
 /**
@@ -35,7 +36,7 @@ use App\Shared\Translation\Language;
  * A rule whose tool is not offered in the request is skipped. It holds no state: the answer is a function of the
  * request alone.
  */
-final class RuleBasedLlmClient implements LlmClient
+final class RuleBasedLlmClient implements LlmClient, StandIn
 {
     private const string MODEL = 'rule-based';
 

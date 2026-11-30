@@ -2,13 +2,14 @@
 
 namespace App\Shared\Llm;
 
+use App\Shared\StandIn;
 use Throwable;
 
 /**
  * Scripted client for tests and the default offline setup: returns the queued responses in order,
  * then a fixed text answer. A queued Throwable (an LlmException, to drive the retries) is thrown in its place. Holds test state, so it is bound per request (scoped), never as a singleton.
  */
-final class FakeLlmClient implements LlmClient
+final class FakeLlmClient implements LlmClient, StandIn
 {
     public const DEFAULT_ANSWER = 'This is a fake answer.';
 

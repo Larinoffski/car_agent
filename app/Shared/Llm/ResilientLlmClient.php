@@ -19,7 +19,7 @@ namespace App\Shared\Llm;
  * Decorator order: this class is the outer one, TracingLlmClient the inner, so every attempt is traced. Before each
  * attempt it puts the attempt number and the fallback flag in the LlmTraceContext, which the tracer writes to the row.
  */
-final readonly class ResilientLlmClient implements LlmClient
+final readonly class ResilientLlmClient implements DecoratesLlmClient
 {
     public function __construct(
         private LlmClient $inner,
@@ -27,6 +27,11 @@ final readonly class ResilientLlmClient implements LlmClient
         private LlmTraceContext $context,
         private LlmRetrySettings $settings,
     ) {}
+
+    public function inner(): LlmClient
+    {
+        return $this->inner;
+    }
 
     public function chat(LlmRequest $request): LlmResponse
     {
