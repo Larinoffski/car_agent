@@ -66,6 +66,21 @@ services:
       redis:
         condition: service_healthy
 
+  # The scheduler (routes/console.php): the outbox relay every minute, the purge commands and events:prune daily.
+  # Nothing else runs them; a profile of its own, so that the first plain `make up` starts no optional service
+  # (ADR 0034). Same `app` build, env_file, environment and volumes as horizon.
+  scheduler:
+    profiles: [scheduler]
+    extends:
+      file: compose.yaml
+      service: app
+    user: *app-user
+    env_file: *app-env-file
+    environment: *app-environment
+    volumes: *app-volumes
+    command: php artisan schedule:work
+    stop_grace_period: 30s
+
   rabbitmq:
     profiles: [rabbitmq]
     image: rabbitmq:4.1-management-alpine
@@ -80,3 +95,23 @@ services:
       interval: 10s
       timeout: 5s
       retries: 10
+
+  # The consumer of lead.created (ADR 0069). It exits when the broker connection is lost, by design, so it needs a
+  # supervisor: restart. It reads from the broker, so it is started with the driver it needs, whatever the env_file says.
+  consumer:
+    profiles: [rabbitmq]
+    extends:
+      file: compose.yaml
+      service: app
+    user: *app-user
+    env_file: *app-env-file
+    environment:
+      <<: *app-environment
+      EVENT_BUS_DRIVER: rabbitmq
+    volumes: *app-volumes
+    command: php artisan leads:notify-dealer
+    restart: unless-stopped
+    stop_grace_period: 30s
+    depends_on:
+      rabbitmq:
+        condition: service_healthy
