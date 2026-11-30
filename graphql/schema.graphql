@@ -12,6 +12,9 @@ type Query {
 
     mode: SearchMode = HYBRID
 
+    "The language of the query: EN searches the listings, FR and ES the translations of that language."
+    lang: Language = EN
+
     filter: ListingFilter
 
     "Between 1 and 50."
@@ -19,6 +22,20 @@ type Query {
   ): [ListingHit!]!
     @field(resolver: "App\\Modules\\Listings\\GraphQL\\SearchListings")
     @complexity(resolver: "App\\Modules\\Listings\\GraphQL\\SearchListings@complexity")
+}
+
+"A language of the application. English is the language the listings are written in; the others are translations."
+enum Language {
+  EN @enum(value: "en")
+  FR @enum(value: "fr")
+  ES @enum(value: "es")
+}
+
+"The translation of a listing that a search in French or Spanish matched."
+type ListingTranslation {
+  language: Language!
+  title: String!
+  description: String!
 }
 
 "How the text is matched to listings."
@@ -82,6 +99,12 @@ type ListingHit {
 
   "Depends on the search mode."
   score: Float!
+
+  "The language that was searched."
+  language: Language!
+
+  "For a search in FR or ES, the translation that matched; `title` and `description` below stay the English original. Null for EN."
+  translation: ListingTranslation
 
   make: String!
   model: String!

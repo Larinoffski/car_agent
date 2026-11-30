@@ -8,6 +8,7 @@ use App\Modules\Listings\Search\ListingSearch;
 use App\Modules\Listings\Search\ListingSearchHit;
 use App\Modules\Listings\Search\ListingSearchRules;
 use App\Shared\Http\UnsafeText;
+use App\Shared\Translation\Language;
 use Illuminate\Support\Facades\Validator;
 use Illuminate\Support\Str;
 use Illuminate\Validation\ValidationException;
@@ -50,9 +51,10 @@ final class SearchListings
             trim($input['q']),
             $input['limit'],
             $this->filters($input),
+            Language::from($input['lang']),
         );
 
-        return array_map($this->present(...), $hits);
+        return array_map(fn (ListingSearchHit $hit): array => $this->present($hit, $input['lang']), $hits);
     }
 
     public static function complexity(int $childrenComplexity): int
@@ -62,7 +64,7 @@ final class SearchListings
 
     /**
      * @param  array<string, mixed>  $args
-     * @return array{q: string, mode: string, limit: int, make: ?string, model: ?string, body_type: ?string, transmission: ?string, fuel_type: ?string, dealer_id: ?int}
+     * @return array{q: string, mode: string, lang: string, limit: int, make: ?string, model: ?string, body_type: ?string, transmission: ?string, fuel_type: ?string, dealer_id: ?int}
      */
     private function validated(array $args): array
     {
@@ -70,6 +72,7 @@ final class SearchListings
         $data = [
             'q' => $args['query'],
             'mode' => $args['mode'] ?? SearchMode::Hybrid->value,
+            'lang' => $args['lang'] ?? Language::En->value,
             'limit' => $args['limit'] ?? ListingSearchRules::DEFAULT_LIMIT,
         ];
         foreach (self::FILTER_FIELDS as $argument => $field) {
@@ -94,7 +97,7 @@ final class SearchListings
             ));
         }
 
-        /** @var array{q: string, mode: string, limit: int, make: ?string, model: ?string, body_type: ?string, transmission: ?string, fuel_type: ?string, dealer_id: ?int} */
+        /** @var array{q: string, mode: string, lang: string, limit: int, make: ?string, model: ?string, body_type: ?string, transmission: ?string, fuel_type: ?string, dealer_id: ?int} */
         return $data;
     }
 
@@ -123,11 +126,11 @@ final class SearchListings
     }
 
     /** @return array<string, mixed> */
-    private function present(ListingSearchHit $hit): array
+    private function present(ListingSearchHit $hit, string $language): array
     {
         /** @var array<string, mixed> $payload */
         $payload = json_decode((string) json_encode(ListingSearchHitResource::make($hit)->resolve()), true, flags: JSON_THROW_ON_ERROR);
 
-        return array_combine(array_map(Str::camel(...), array_keys($payload)), $payload);
+        return [...array_combine(array_map(Str::camel(...), array_keys($payload)), $payload), 'language' => $language, 'translation' => $payload['translation'] ?? null];
     }
 }

@@ -83,7 +83,7 @@ it('answers a query without word tokens with an empty list', function () {
     $this->getJson('/api/v1/listings/search?mode=vector&q=!!!')
         ->assertOk()
         ->assertValidResponse(200)
-        ->assertExactJson(['data' => [], 'meta' => ['mode' => 'vector']]);
+        ->assertExactJson(['data' => [], 'meta' => ['mode' => 'vector', 'lang' => 'en']]);
 });
 
 it('runs the same number of queries whatever the number of hits', function () {

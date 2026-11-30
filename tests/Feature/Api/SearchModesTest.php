@@ -101,7 +101,7 @@ it('answers a query without letters or digits with an empty list in every mode',
     $this->getJson("/api/v1/listings/search?q=!!!&mode={$mode}")
         ->assertOk()
         ->assertValidResponse(200)
-        ->assertExactJson(['data' => [], 'meta' => ['mode' => $mode]]);
+        ->assertExactJson(['data' => [], 'meta' => ['mode' => $mode, 'lang' => 'en']]);
 })->with(['fulltext', 'vector', 'hybrid']);
 
 it('rejects an unknown mode with 422', function (string $mode) {
