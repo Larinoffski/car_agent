@@ -171,6 +171,10 @@ Environments and secrets: [envs/README.md](envs/README.md). Architecture: [docs/
 
 A confirmed lead is written to a transactional outbox in the same transaction (`lead.created`, identifiers only), published at least once by `outbox:relay` (run every minute by the scheduler; `make relay`), and consumed by `leads:notify-dealer` (`make consume`), which mails the dealer once per event and marks the lead `sent`. Nothing is really sent: with the default `MAIL_MAILER=log` the mail is written to the log, and with the default `EVENT_BUS_DRIVER=log` the relay only logs the event and there is no consumer. The RabbitMQ path needs `make up COMPOSE_PROFILES=rabbitmq`, `EVENT_BUS_DRIVER=rabbitmq` and `make topology`; failed deliveries go through a retry queue to a dead-letter queue that `make replay-dlq` empties. The flow and its guarantees: [docs/events.md](docs/events.md); the runbook: [docs/runbooks/replay-dlq.md](docs/runbooks/replay-dlq.md).
 
+### Indexes and locks
+
+`make explain` explains the queries of `GET /api/v1/listings` on the database it runs against (it executes them; read-only) and prints the plan, the rows read and returned, the buffers and the median time per query. The indexes of `listings` were chosen with it on 200000 listings: [docs/db-performance.md](docs/db-performance.md). `listings:mark-sold {id}` marks a listing sold and closes its new leads, `leads:close-stale {--days=}` closes new leads older than `LEADS_STALE_DAYS` (30) in batches of `LEADS_CLOSE_BATCH` (500); both lock the listing and then the leads by ascending id and give up after `LEADS_LOCK_TIMEOUT_MS` (3000) of waiting: [docs/events.md](docs/events.md#locking).
+
 ## Project structure
 
 TBD
@@ -187,6 +191,9 @@ make relay ARGS="--once"            # publish the due outbox events (docs/events
 make topology                      # declare the RabbitMQ queues of the lead consumer (EVENT_BUS_DRIVER=rabbitmq)
 make consume                       # notify dealers from lead.created (EVENT_BUS_DRIVER=rabbitmq)
 make replay-dlq                    # move dead-lettered messages back to the work queue
+make explain                       # EXPLAIN (ANALYZE, BUFFERS) of the list endpoint's queries, one row each (docs/db-performance.md)
+make artisan CMD="listings:mark-sold 42"   # mark a listing sold and close its new leads (docs/events.md, Locking)
+make artisan CMD="leads:close-stale --days=30"   # close new leads older than that (LEADS_STALE_DAYS, 30)
 ```
 
 ```sh
