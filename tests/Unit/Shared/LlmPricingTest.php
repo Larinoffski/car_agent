@@ -38,3 +38,10 @@ it('says the cost is unknown for a model that is not in the table, and never gue
         ->and(pricing()->knows('m'))->toBeTrue()
         ->and(pricing()->knows('nobody'))->toBeFalse();
 });
+
+it('gives an unknown cost, not an exception, when tokens times price overflows an integer', function () {
+    expect(pricing()->cost('m', new Usage(PHP_INT_MAX, 0)))->toBeNull()
+        ->and(pricing()->cost('m', new Usage(0, PHP_INT_MAX)))->toBeNull()
+        ->and(pricing()->cost('m', new Usage(PHP_INT_MAX / 2, PHP_INT_MAX / 2)))->toBeNull()
+        ->and(pricing()->cost('free', new Usage(PHP_INT_MAX, PHP_INT_MAX)))->toBe(0);
+});
