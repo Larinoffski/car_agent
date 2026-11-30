@@ -1,17 +1,117 @@
 # car_agent
 
-Short description of the project.
+The back end of a car-listings assistant. A public API searches car listings (filters, full-text, vector and hybrid search, in English, French and Spanish) and dealer documents (with citations); a chat agent answers questions by calling those searches as tools, and can propose a request to a dealer that becomes a lead only when the user confirms it with a call of their own. A confirmed lead goes through a transactional outbox and a message broker to an idempotent consumer that notifies the dealer. Laravel 12 on PHP 8.4 (php-fpm or FrankenPHP through Octane, behind nginx), PostgreSQL 18 with pgvector; everything runs in Docker. **There is no real model, embedder, translator or mail transport yet**: see [what is real and what is a stand-in](#what-is-real-and-what-is-a-stand-in).
 
-## Getting started
+## Architecture
 
-Prerequisites: Docker with Compose 2.24 or newer, `make`.
+```mermaid
+flowchart LR
+    client([clients: curl, browser]) --> nginx["nginx :8080"]
+    nginx -->|"FastCGI (fpm) or HTTP (FrankenPHP)"| app["app: Laravel 12<br/>php-fpm or Octane"]
+
+    subgraph modules["app/Modules"]
+        listings["Listings<br/>filters, search, translations"]
+        knowledge["Knowledge<br/>chunks, citations"]
+        agent["Agent<br/>loop, tools, conversations"]
+        leads["Leads<br/>proposal, confirmation, locks"]
+    end
+    app --> modules
+    modules --> pg[("PostgreSQL 18 + pgvector<br/>data, vectors, full-text, outbox, llm_calls")]
+
+    agent -->|"tool calls"| listings
+    agent -->|"tool calls"| knowledge
+    agent -->|"create_dealer_lead: proposes only"| leads
+    agent -.->|"LlmClient: fake or rule-based"| model["model (stand-in)"]
+
+    leads -->|"confirm: lead + outbox row, one transaction"| pg
+    pg -->|"outbox:relay"| broker{{"RabbitMQ"}}
+    broker -->|"lead.created"| consumer["leads:notify-dealer"]
+    consumer -->|"mail (log)"| dealer([dealer])
+    consumer --> pg
+```
+
+The agent loop: the model picks a tool and its arguments; the loop validates them against the tool's JSON Schema, runs the tools the run allows, feeds the results back, and ends on a structured `final_answer` whose listing ids and citations are checked in code against the tool results of that run. `create_dealer_lead` only proposes. The outbox path: the confirmation writes the lead and its `lead.created` event in one transaction; `outbox:relay` publishes it at least once; the consumer records the event id and mails the dealer once. More: [docs/architecture.md](docs/architecture.md), [docs/agent.md](docs/agent.md), [docs/events.md](docs/events.md).
+
+## Quick start
+
+From a fresh clone to a first search and a first chat. Prerequisites: Docker with Compose 2.24 or newer, `make`, `curl` and `openssl` on the host. Always go through `make`: `docker compose` called directly lacks the variables the Makefile exports.
+
+**1. Create the secrets file by hand.** Nothing that reaches the repository holds a secret, so the first two values are yours to make:
 
 ```sh
-cp envs/secrets.env.example envs/secrets/local.env   # fill in local secrets
+cp envs/secrets.env.example envs/secrets/local.env
+echo "APP_KEY=base64:$(openssl rand -base64 32)" >> envs/secrets/local.env
+echo "DB_PASSWORD=$(openssl rand -hex 16)" >> envs/secrets/local.env
+```
+
+`APP_KEY` and `DB_PASSWORD` are the only required keys; the provider keys in the template stay commented out (the mocks of `envs/mock.env` stand in). Compose refuses to run any command until both are defined (ADR 0025).
+
+**2. Select the rule-based stand-in model by hand.** The driver switches are non-secret configuration and belong in the committed `envs/local.env` (ADR 0010), which you edit yourself: add the line `LLM_PROVIDER=rule_based`. Without it the chat answers with a fixed text (`LLM_PROVIDER=fake`).
+
+**3. Build, start, create the data.**
+
+```sh
 make build
 make composer CMD=install
 make up
+make artisan CMD="migrate"
+make seed                      # 20000 listings and 200 dealers, the same every time
+make embed ARGS="--sync"       # vectors of the listings (the hashing embedder)
+make seed-docs                 # 54 dealer documents for 12 dealers
+make index-docs                # chunk and embed them
+make smoke                     # GET /up through nginx: 200
 ```
+
+`make up` after step 2 recreates the container with the new variable. `make seed` and `make seed-docs` replace data: do not run them on a database you want to keep.
+
+**4. A first search.**
+
+```sh
+curl 'http://127.0.0.1:8080/api/v1/listings/search?q=family+suv+all-wheel+drive&make=Toyota&limit=3'
+```
+
+**5. A first chat** (needs step 2; the walk-through that creates a lead is in [Trying the chat without a model](#trying-the-chat-without-a-model)).
+
+```sh
+curl -s http://127.0.0.1:8080/api/v1/chat -H 'Content-Type: application/json' -d '{"message":"family SUV with all-wheel drive"}'
+```
+
+The answer lists the matching listings the tools returned, with the `conversation_id` to continue with. Swagger UI renders the contract at http://127.0.0.1:8081.
+
+## What is real and what is a stand-in
+
+| Part | What runs | Real or stand-in | Switch |
+|---|---|---|---|
+| Language model | `fake` (scripted turns, a fixed answer) or `rule_based` (keywords pick the tools; understands no language) | **Stand-in.** `anthropic` and `openai` are stubs that throw `DriverNotImplemented` | `LLM_PROVIDER` |
+| Embeddings | `fake`: feature hashing of the words into 256 dimensions; its closeness is lexical | **Stand-in.** `openai` is a stub | `EMBEDDING_PROVIDER` |
+| Translation (French, Spanish) | `glossary`: a phrase-and-word table, not fluent | **Stand-in.** `llm` is a stub | `TRANSLATION_PROVIDER` |
+| Mail to the dealer | written to the log | **Stand-in** | `MAIL_MAILER` (`log`; `smtp` needs a server) |
+| Answer judge | plumbing: runs, is traced, scores nothing real | **Stand-in** ([ADR 0067](docs/adr/0067-llm-as-judge-is-plumbing-until-a-real-provider-exists.md)) | |
+| Domain events | `log` bus (logs the event, no consumer) by default; RabbitMQ through the `rabbitmq` profile | **Real** broker and consumer, off by default | `EVENT_BUS_DRIVER` |
+| PostgreSQL, pgvector, HNSW, full-text, RRF hybrid search, outbox, locks, the agent loop and its validation, the trace and the cost ceiling | as described | **Real**; the data is synthetic | |
+| Metrics of quality | recall, MRR, nDCG on synthetic data and a rule-based golden set | They compare configurations; they say nothing about semantic quality or real users ([docs/retrieval-eval.md](docs/retrieval-eval.md)) | |
+
+Prices in `config/llm.php` are placeholders: no price list was consulted.
+
+## Trade-offs
+
+Each is a recorded decision; the full list is the [ADR index](docs/adr/README.md).
+
+- Postgres does everything it can (vectors, full-text, hybrid fusion, outbox) instead of an extra search engine: one store to run and to back up, at the price of search that scales with the database ([ADR 0016](docs/adr/0016-postgresql-18-with-pgvector.md), [0045](docs/adr/0045-hybrid-search-is-computed-in-postgresql-with-rrf.md), [0046](docs/adr/0046-ranked-full-text-uses-a-tsvector-column-not-scout.md)).
+- Embeddings live on the row with the model and a hash, and nothing observes writes: a backfill command refreshes what is stale ([ADR 0043](docs/adr/0043-embeddings-live-on-the-row-with-model-and-hash.md)).
+- An own agent loop on a provider-neutral `LlmClient`, not a framework ([ADR 0053](docs/adr/0053-own-agent-loop-on-the-llmclient-contract.md), [0032](docs/adr/0032-swap-point-contracts-are-provider-neutral.md)).
+- A model never creates a lead: a tool proposes, the user's own call confirms ([ADR 0058](docs/adr/0058-a-tool-with-a-side-effect-proposes-and-a-user-request-confirms.md)); and an LLM is used only where code cannot do the task ([ADR 0072](docs/adr/0072-an-llm-is-used-only-where-deterministic-code-cannot-do-the-task.md)).
+- A conversation has no account: its UUID is its only credential, and the public API has no authentication in the MVP ([ADR 0057](docs/adr/0057-conversations-are-stored-as-turns-with-the-transcript-and-a-uuid-credential.md), [0037](docs/adr/0037-public-read-api-in-the-mvp.md)).
+- Events go through a transactional outbox, delivered at least once and consumed idempotently, with a retry queue and a dead-letter queue ([ADR 0068](docs/adr/0068-lead-events-go-through-a-transactional-outbox.md), [0069](docs/adr/0069-the-dealer-is-notified-by-an-idempotent-consumer-with-a-retry-queue-and-a-dead-letter-queue.md)).
+- Model calls are traced per attempt without prompt or completion text; retries, then one fallback model, under a cost ceiling per conversation ([ADR 0064](docs/adr/0064-llm-calls-are-traced-per-attempt-without-prompt-or-completion-text.md), [0065](docs/adr/0065-retries-with-backoff-then-one-fallback-model.md), [0066](docs/adr/0066-cost-ceiling-per-conversation-in-integer-micro-units.md)).
+- Translation at write time, with a mock translator behind a swap point ([ADR 0061](docs/adr/0061-translate-at-write-time-and-search-in-the-language-of-the-query.md), [0062](docs/adr/0062-the-translator-is-a-swap-point-with-a-glossary-stand-in.md)).
+- Two web runtimes, one Dockerfile, nginx in front of both ([ADR 0018](docs/adr/0018-one-dockerfile-two-bases.md), [0019](docs/adr/0019-nginx-in-front-of-every-runtime.md)); every driver is one environment variable ([ADR 0022](docs/adr/0022-switchable-drivers.md)); optional services are compose profiles that plain `make up` does not start ([ADR 0034](docs/adr/0034-optional-services-in-the-local-overlay.md)).
+- Logs are JSON lines in deployed environments, readable lines locally ([ADR 0073](docs/adr/0073-logs-are-json-lines-with-correlation-ids-in-deployed-environments.md)).
+- A deployment target is proposed, not built ([ADR 0074](docs/adr/0074-deployment-target-and-shape.md), [docs/deployment-aws.md](docs/deployment-aws.md)).
+
+## Running the stack
+
+The [quick start](#quick-start) is the short path. The pieces, in the order they are needed: the secrets file (`envs/secrets.env.example` copied to `envs/secrets/local.env`), `make build`, `make composer CMD=install`, `make up`.
 
 By default the app runs on php-fpm. To run it on FrankenPHP through Laravel Octane, pass `APP_RUNTIME` to the commands that build and start the stack; no env file needs editing:
 
@@ -29,14 +129,15 @@ In the dev containers the application and every `make` command run with the uid 
 
 ### Optional services and switchable drivers
 
-The first `make up` starts only the application, nginx, PostgreSQL and Swagger UI. Redis, Horizon and RabbitMQ are compose profiles, enabled through `COMPOSE_PROFILES`; a driver is switched by one environment variable (the full table is in [docs/architecture.md](docs/architecture.md), ADR 0022).
+The first `make up` starts only the application, nginx, PostgreSQL and Swagger UI. Redis, Horizon, the scheduler, RabbitMQ and the lead consumer are compose profiles, enabled through `COMPOSE_PROFILES`; a driver is switched by one environment variable (the full table is in [docs/architecture.md](docs/architecture.md), ADR 0022).
 
 ```sh
 make up COMPOSE_PROFILES=redis,rabbitmq      # start the optional services too
-make up COMPOSE_PROFILES=rabbitmq            # or only one profile
+make up COMPOSE_PROFILES=rabbitmq            # or only one profile; this one starts rabbitmq and the consumer
+make up COMPOSE_PROFILES=scheduler           # the scheduled commands: the outbox relay every minute, the purges daily
 ```
 
-A profile only starts the service. To use it, select the driver, for example `EVENT_BUS_DRIVER=rabbitmq` (domain events through RabbitMQ), `QUEUE_CONNECTION=redis` (jobs through Redis, processed by the `horizon` service) or `CACHE_STORE=redis`. Driver variables are non-secret configuration, so they belong in the committed `envs/<env>.env` of the environment (ADR 0010): edit the file yourself, for example set `EVENT_BUS_DRIVER=rabbitmq` in `envs/local.env`, then `make up`. The secrets file `envs/secrets/<env>.env` is only for the keys listed in `envs/secrets.env.example`. `LLM_PROVIDER`, `EMBEDDING_PROVIDER` and `VECTOR_STORE` default to `fake`, `fake` and `pgvector`; the other options are stubs that throw `DriverNotImplemented` naming the driver. RabbitMQ management UI: http://127.0.0.1:15673 (user and password from `envs/mock.env`, or from your secrets file).
+The profile `redis` starts `redis` and `horizon`; `scheduler` starts `scheduler` (`php artisan schedule:work`; without it nothing runs the commands of `routes/console.php`); `rabbitmq` starts `rabbitmq` and `consumer` (`php artisan leads:notify-dealer` with `EVENT_BUS_DRIVER=rabbitmq` in its own environment and `restart: unless-stopped`: the consumer exits when the connection is lost). A profile only starts the services. To use one, select the driver, for example `EVENT_BUS_DRIVER=rabbitmq` (domain events through RabbitMQ), `QUEUE_CONNECTION=redis` (jobs through Redis, processed by the `horizon` service) or `CACHE_STORE=redis`. Driver variables are non-secret configuration, so they belong in the committed `envs/<env>.env` of the environment (ADR 0010): edit the file yourself, for example set `EVENT_BUS_DRIVER=rabbitmq` in `envs/local.env`, then `make up`. The secrets file `envs/secrets/<env>.env` is only for the keys listed in `envs/secrets.env.example`. `LLM_PROVIDER`, `EMBEDDING_PROVIDER` and `VECTOR_STORE` default to `fake`, `fake` and `pgvector`; the other options are stubs that throw `DriverNotImplemented` naming the driver. RabbitMQ management UI: http://127.0.0.1:15673 (user and password from `envs/mock.env`, or from your secrets file).
 
 ## Listings API
 
@@ -131,7 +232,7 @@ make rag-eval ARGS="--sweep=200:0,400:100,800:100"   # compare chunk sizes and o
 An agent loop answers a question by calling tools: `search_listings`, `get_listing`, `compare_listings`, `search_docs` and `create_dealer_lead`. The model decides which; the loop validates every call against the tool's JSON Schema, allows only the tools of the run, runs them, and ends on the model's structured `final_answer` (listing ids, citations, follow-up questions) after checking in code that every id and citation came from a tool result of that run. Limits (8 model calls, a token budget, a timeout) end a run with a stop cause and a fallback answer. Conversations are stored in PostgreSQL and continued by their id (`POST /api/v1/chat`). `create_dealer_lead` only proposes a request to a dealer: a lead is created only when the user confirms it with a call of their own, never because the model or a chat message says so. There is **no real model**: `LLM_PROVIDER=fake` (scripted turns, the default) or `rule_based`, a mock that picks tools by keywords and understands no language.
 
 ```sh
-make evals                                   # 44 cases on recorded model turns (and 3 for the answer judge), real tools, real rows; a separate group, not part of make test
+make evals                                   # the cases on recorded model turns (and those of the answer judge), real tools, real rows; a separate group, not part of make test
 make usage                                   # model calls, errors, tokens, cost and latency by model and purpose
 make evals ARGS="--filter=step-limit"
 ```
@@ -186,7 +287,7 @@ The model is for choosing a tool and its arguments from free text and for compos
 
 ## Domain events and the dealer notification
 
-A confirmed lead is written to a transactional outbox in the same transaction (`lead.created`, identifiers only), published at least once by `outbox:relay` (run every minute by the scheduler; `make relay`), and consumed by `leads:notify-dealer` (`make consume`), which mails the dealer once per event and marks the lead `sent`. Nothing is really sent: with the default `MAIL_MAILER=log` the mail is written to the log, and with the default `EVENT_BUS_DRIVER=log` the relay only logs the event and there is no consumer. The RabbitMQ path needs `make up COMPOSE_PROFILES=rabbitmq`, `EVENT_BUS_DRIVER=rabbitmq` and `make topology`; failed deliveries go through a retry queue to a dead-letter queue that `make replay-dlq` empties. The flow and its guarantees: [docs/events.md](docs/events.md); the runbook: [docs/runbooks/replay-dlq.md](docs/runbooks/replay-dlq.md).
+A confirmed lead is written to a transactional outbox in the same transaction (`lead.created`, identifiers only), published at least once by `outbox:relay` (run every minute by the scheduler, which runs in the `scheduler` profile; `make relay`), and consumed by `leads:notify-dealer` (the `consumer` service of the `rabbitmq` profile; `make consume` runs it by hand), which mails the dealer once per event and marks the lead `sent`. Nothing is really sent: with the default `MAIL_MAILER=log` the mail is written to the log, and with the default `EVENT_BUS_DRIVER=log` the relay only logs the event and there is no consumer. The RabbitMQ path needs `make up COMPOSE_PROFILES=rabbitmq`, `EVENT_BUS_DRIVER=rabbitmq` and `make topology`; failed deliveries go through a retry queue to a dead-letter queue that `make replay-dlq` empties. The flow and its guarantees: [docs/events.md](docs/events.md); the runbook: [docs/runbooks/replay-dlq.md](docs/runbooks/replay-dlq.md).
 
 ### Indexes and locks
 
@@ -194,38 +295,72 @@ A confirmed lead is written to a transactional outbox in the same transaction (`
 
 ## Project structure
 
-TBD
-
-## Development
-
-```sh
-make test                          # all tests; the stack must be up
-make test ARGS="--filter=Health"   # tests matching a name
-make evals                         # the agent evals (a separate group; make test skips them)
-make smoke                         # GET /up through nginx must answer 200
-make usage                         # the report of the traced model calls (docs/observability.md)
-make relay ARGS="--once"            # publish the due outbox events (docs/events.md)
-make topology                      # declare the RabbitMQ queues of the lead consumer (EVENT_BUS_DRIVER=rabbitmq)
-make consume                       # notify dealers from lead.created (EVENT_BUS_DRIVER=rabbitmq)
-make replay-dlq                    # move dead-lettered messages back to the work queue
-make explain                       # EXPLAIN (ANALYZE, BUFFERS) of the list endpoint's queries, one row each (docs/db-performance.md)
-make artisan CMD="listings:mark-sold 42"   # mark a listing sold and close its new leads (docs/events.md, Locking)
-make artisan CMD="leads:close-stale --days=30"   # close new leads older than that (LEADS_STALE_DAYS, 30)
+```
+app/Modules/      Listings, Knowledge, Agent, Leads: models, HTTP, console commands, jobs (ADR 0036)
+app/Shared/       swap-point contracts and what more than one module needs: Embedding, Search, Translation,
+                  Llm, VectorStore, Events, Outbox, Logging, Console (docs/architecture.md, "Modules")
+app/Http, app/Providers, app/Models
+bootstrap/app.php middleware (request id, trusted proxies), exception rendering; routes/ api, web, console (the schedule)
+config/           one file per concern; every driver is an environment variable (ADR 0022)
+database/         migrations, factories
+docker/           php (Dockerfile: fpm and FrankenPHP, dev and prod), nginx, postgres
+compose*.yaml     compose.yaml plus one overlay per environment (ADR 0009); optional services in compose.local.yaml
+envs/             committed non-secret environment files, the secrets template, mocks (envs/README.md)
+openapi/, graphql/ the REST contract and the GraphQL schema
+resources/        golden sets of the retrieval evals, translation glossaries
+tests/            Unit, Feature, Evals (recorded model turns), Fixtures
+docs/             architecture and topic documents; adr/ (records), runbooks/
+scripts/github/   scripts that apply the repository rules and environments
+.github/workflows/ci.yml   the CI jobs
 ```
 
+## Main commands
+
+`make help` lists every target; each is a thin wrapper over `docker compose` for the environment in `ENV` (default `local`).
+
+| Purpose | Commands |
+|---|---|
+| The stack | `make build`, `make up` (optional: `COMPOSE_PROFILES=redis,scheduler,rabbitmq`), `make down`, `make ps`, `make logs`, `make sh`, `make config` (validate the compose files of `ENV`), `make smoke` |
+| Anything else in the container | `make artisan CMD="..."`, `make composer CMD="..."` |
+| Data | `make seed`, `make embed`, `make translate`, `make seed-docs`, `make index-docs` (each replaces or backfills; see the sections above) |
+| Quality of retrieval | `make retrieval-eval`, `make rag-eval`, `make explain` (query plans of the list endpoint) |
+| Tests and evals | `make test` (`ARGS="--filter=Name"`), `make evals` (the agent evals, a group of their own) |
+| Events | `make relay`, `make topology`, `make consume`, `make replay-dlq` ([docs/events.md](docs/events.md), [docs/runbooks/replay-dlq.md](docs/runbooks/replay-dlq.md)) |
+| Operations | `make usage` (model calls, errors, tokens, cost), `make artisan CMD=app:ready` (database, migrations, vector extension, drivers), `make artisan CMD="listings:mark-sold 42"`, `make artisan CMD="leads:close-stale --days=30"` |
+| Code quality | `make lint` (Pint check and PHPStan level 10), `make format`, `make phpstan`, `make psalm` (advisory), `make hooks` (once per clone), `make pre-commit` |
+| Git housekeeping | `make sync` (after a PR is merged: update main, drop merged branches) |
+
 ```sh
-make lint                          # code style (Pint, check only) and PHPStan
-make format                        # format the whole project with Pint
+make test ARGS="--filter=Health"   # tests matching a name
+make evals ARGS="--filter=step-limit"
 make format FILES="app/Models/User.php"
 make phpstan ARGS="app/Models"     # PHPStan alone, with extra arguments
-make psalm                         # second analyser, not part of lint
-make hooks                         # once per clone: format and lint before every commit
-make sync                          # after a PR is merged: update main, drop merged branches
 ```
 
 Static analysis covers `app`, `database` and `routes`: PHPStan (with Larastan) at level 10 is required, Psalm with its Laravel plugin and taint analysis is advisory and never blocks a merge.
 
-Tests use Pest and run inside the `app` container against a separate database, `car_agent_test`. It is created next to the main one when the Postgres volume is first initialised; `tests/TestCase.php` refuses to run against any database whose name does not end in `_test`.
+Tests use Pest and run inside the `app` container against a separate database, `car_agent_test`. It is created next to the main one when the Postgres volume is first initialised; `tests/TestCase.php` refuses to run against any database whose name does not end in `_test`. The agent evals replay recorded model turns (no network, no secrets) and run in CI as the `evals` job.
+
+Runbooks: [replaying the dead-letter queue](docs/runbooks/replay-dlq.md), [rotating the model key](docs/runbooks/rotate-llm-key.md), [re-embedding after a model or dimension change](docs/runbooks/reindex-embeddings.md).
+
+## Documentation
+
+| Document | What it covers |
+|---|---|
+| [docs/architecture.md](docs/architecture.md) | Services, images, environments, modules, data model, API, swap points, configuration |
+| [docs/agent.md](docs/agent.md) | The agent loop, tools, the trust boundary, conversations, the evals |
+| [docs/observability.md](docs/observability.md) | The trace of model calls, request id, logs, cost ceiling, retention |
+| [docs/events.md](docs/events.md) | The outbox, the consumer, the retry and dead-letter queues, locking |
+| [docs/vector-search.md](docs/vector-search.md), [docs/retrieval-eval.md](docs/retrieval-eval.md) | Embeddings, HNSW, hybrid search and its measured quality |
+| [docs/rag.md](docs/rag.md) | Dealer documents: chunking, retrieval, citations |
+| [docs/multilingual.md](docs/multilingual.md) | Translation at write time, search in French and Spanish |
+| [docs/db-performance.md](docs/db-performance.md) | Indexes of the list endpoint, chosen by measured plans |
+| [docs/deployment-aws.md](docs/deployment-aws.md) | A design for AWS: nothing is deployed |
+| [docs/runbooks/](docs/runbooks) | Replay the DLQ, rotate the model key, re-embed |
+| [docs/adr/README.md](docs/adr/README.md) | Index of the architecture decision records |
+| [envs/README.md](envs/README.md) | Environment files, secrets, load order |
+| [openapi/openapi.yaml](openapi/openapi.yaml), [graphql/schema.graphql](graphql/schema.graphql) | The REST contract and the GraphQL schema |
+| [CONTRIBUTING.md](CONTRIBUTING.md) | Commit messages, branches, pull requests |
 
 ## Contributing
 
