@@ -18,7 +18,19 @@ Everything runs in Docker. Nothing is installed on the host: no language runtime
 
 ## Project structure
 
-TBD
+- `app/Modules/<Module>` — domain code, one directory per module, each with its `<Module>ServiceProvider`:
+  - `Listings` — dealers and listings, the listing search (full-text, vector, hybrid), listing embeddings and translations.
+  - `Knowledge` — dealer documents: chunking, indexing, passage retrieval with citations.
+  - `Leads` — dealer leads, their locking and the `lead.created` notification to the dealer.
+  - `Agent` — the agent loop, its tools, stored conversations, the chat API, the answer judge.
+- `app/Shared` — what more than one module needs: contracts and their drivers in `Embedding`, `Search`, `Translation`, `Llm`, `VectorStore`, `Events` and `Outbox`, plus `Http`, `Logging`, `Retrieval` and `Console`. A new swap-point driver goes next to its contract there and is bound in `app/Shared/SharedServiceProvider.php`.
+- Dependencies: `Listings` depends on no other module; `Knowledge` and `Leads` use `Listings` (models, enums); `Agent` uses all three. Modules import each other's models and enums as well as services, so do not add a dependency in the opposite direction.
+- `app/Http`, `app/Providers`, `app/Models` — application-level HTTP, providers and models; `routes/`, `config/`, `bootstrap/app.php` — routing and configuration.
+- `database/migrations` — migrations; `database/factories`, `database/seeders` — factories and seeders.
+- `tests/Unit` — no framework; `tests/Feature` — boots the application, grouped by module, with `tests/Feature/Concurrency` for lock and race tests; `tests/Evals` — agent and judge evals on recorded model turns (`make evals`); `tests/Fixtures` — recorded data.
+- `openapi/openapi.yaml` (REST) and `graphql/schema.graphql` (GraphQL) — API contracts; change them together with the endpoint.
+- `docs/` — topic documents; `docs/adr/` — ADRs; `docs/runbooks/` — operational runbooks.
+- `docker/`, `compose*.yaml` — images and the compose base with one overlay per environment; `envs/` — committed non-secret environment files; `scripts/github/` — scripts for repository rules and environments.
 
 ## Conventions
 
