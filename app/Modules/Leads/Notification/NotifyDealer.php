@@ -10,6 +10,7 @@ use App\Modules\Listings\Models\Dealer;
 use App\Modules\Listings\Models\Listing;
 use App\Shared\Events\EventEnvelope;
 use App\Shared\Events\PoisonMessage;
+use Illuminate\Support\Facades\Context;
 use Illuminate\Support\Facades\DB;
 use Illuminate\Support\Facades\Log;
 use Illuminate\Support\Facades\Mail;
@@ -34,6 +35,9 @@ class NotifyDealer
     /** @throws PoisonMessage when the event can never be handled: another event, no lead id, or a lead that does not exist */
     public function handle(EventEnvelope $event): void
     {
+        // The consumer process outlives its messages: what one message put in the log context (ADR 0073) must not reach the next.
+        Context::flush();
+
         $leadId = $event->payload['lead_id'] ?? null;
         if ($event->name !== LeadCreated::NAME || ! is_int($leadId)) {
             throw new PoisonMessage('Not a '.LeadCreated::NAME.' event with an integer lead id: '.$event->name);

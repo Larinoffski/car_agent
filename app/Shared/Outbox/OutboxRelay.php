@@ -7,6 +7,7 @@ use App\Shared\Events\EventBusUnavailable;
 use App\Shared\Events\FailureText;
 use Exception;
 use Illuminate\Database\ConnectionInterface;
+use Illuminate\Support\Facades\Context;
 use Psr\Log\LoggerInterface;
 
 /**
@@ -53,6 +54,8 @@ class OutboxRelay
         $published = 0;
         $failed = 0;
         while ($published + $failed < $limit) {
+            // A long-lived relay: the log context of one event must not reach the next (ADR 0073).
+            Context::flush();
             $outcome = $this->next();
             if ($outcome === null) {
                 break;
