@@ -65,6 +65,18 @@ make retrieval-eval ARGS="--lang=all"               # English, French, Spanish a
 
 A listing without a translation row in the language is not in the index of that language, so a French or Spanish search never returns it. `listings:translate` prints how many listings that is, and `listings:retrieval-eval` prints it for the active ones. After a full run it is 0.
 
+## One index for both languages: what was measured
+
+`listing_translations` has one HNSW index for both languages, and every query filters on `t.language` and on listing columns through a join to `listings`. `EXPLAIN (ANALYZE, BUFFERS)` on the local database (40000 translations, 20000 listings, 17929 active) for the SQL of `PostgresRankedSearch::vector()` with a French query vector, inside one transaction with `hnsw.ef_search = 40` and `hnsw.iterative_scan = relaxed_order` set as the app sets them (`config/vector.php`), `LIMIT 10`:
+
+| Query | Plan | Rows removed by filter | Execution |
+|---|---|---|---|
+| French, no filter beyond `status = 'active'` | `Index Scan using listing_translations_embedding_hnsw`, `Index Searches: 1` | 1 on `t` (language), 0 on `l` | 3.5 ms |
+| French, `make = 'Lexus'` and `body_type = 'sedan'` (216 listings) | HNSW index not used: `Seq Scan on listings l` (`Rows Removed by Filter: 19784`), then `Index Scan using listing_translations_listing_id_language_unique` 216 times, top-N sort | 19784 on `l` | 10.7 to 12.5 ms (two runs) |
+| French, `body_type = 'sedan'` only (3873 active listings) | `Index Scan using listing_translations_embedding_hnsw`, `Index Searches: 1` | 2 on `t`, 1 on `l` (across 96 probes) | 8.1 ms |
+
+Reading: without a filter, and with a filter that leaves thousands of rows, the search uses the shared HNSW index and the language filter removed only one or two rows, so one index for two languages cost nothing visible at this size. With a selective filter the planner does not use the index at all and computes the distance of every matching translation, which is exact and took about 11 ms here; that is a statement about 40000 rows and one machine, and says nothing about how it scales or about the iterative scan, which these plans did not need to use.
+
 ## The glossary
 
 `resources/translation/glossary-en-fr.json` and `glossary-en-es.json`, one object `entries` of lowercase English word or phrase to its translation, 362 entries each, built from the vocabulary of the listing seeder (`DescriptionWriter` body labels, fuel texts, use-case, feature, condition and closing sentences, the openings, and the words of the trims). Most sentences of the seeder are a phrase in the glossary, so they come out in better order than word by word would give; the rest is words. The longest entry that starts at a word wins, a phrase is matched only across white space (not across a comma or full stop), unknown tokens (makes, models, numbers) are kept, and a source that starts with a capital letter gives a translation that does.
