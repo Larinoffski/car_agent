@@ -6,9 +6,13 @@ use App\Modules\Agent\Llm\RuleBasedLlmClient;
 use App\Shared\Embedding\Embedder;
 use App\Shared\Embedding\FakeEmbedder;
 use App\Shared\Embedding\OpenAiEmbedder;
+use App\Shared\Events\Console\DeclareTopologyCommand;
+use App\Shared\Events\Console\ReplayDlqCommand;
 use App\Shared\Events\EventBus;
 use App\Shared\Events\LogEventBus;
+use App\Shared\Events\RabbitMqConnection;
 use App\Shared\Events\RabbitMqEventBus;
+use App\Shared\Events\RabbitMqTopology;
 use App\Shared\Llm\AnthropicLlmClient;
 use App\Shared\Llm\Console\LlmUsageCommand;
 use App\Shared\Llm\FakeLlmClient;
@@ -36,7 +40,6 @@ use InvalidArgumentException;
 use Laravel\Scout\EngineManager;
 use LogicException;
 use PhpAmqpLib\Channel\AMQPChannel;
-use PhpAmqpLib\Connection\AMQPStreamConnection;
 use Psr\Log\LoggerInterface;
 
 /**
@@ -106,14 +109,22 @@ class SharedServiceProvider extends ServiceProvider
         // Scoped: the RabbitMQ bus holds an open connection, which must not outlive a request in a worker.
         $this->app->scoped(EventBus::class, fn (Application $app): EventBus => match (self::setting('eventbus.driver')) {
             'log' => new LogEventBus($app->make(LoggerInterface::class)),
-            'rabbitmq' => new RabbitMqEventBus(self::rabbitMqChannel(...), config()->string('eventbus.rabbitmq.exchange'), (float) config()->integer('eventbus.rabbitmq.confirm_timeout')),
+            'rabbitmq' => new RabbitMqEventBus(fn (): AMQPChannel => $app->make(RabbitMqConnection::class)->channel(), config()->string('eventbus.rabbitmq.exchange'), (float) config()->integer('eventbus.rabbitmq.confirm_timeout')),
             default => self::unknown('EVENT_BUS_DRIVER'),
         });
+
+        // The names and the retry delay come from config on every resolution; the class holds no state.
+        $this->app->bind(RabbitMqTopology::class, fn (): RabbitMqTopology => new RabbitMqTopology(
+            config()->string('eventbus.rabbitmq.exchange'),
+            config()->string('eventbus.rabbitmq.consumer.queue'),
+            config()->string('eventbus.rabbitmq.consumer.binding_key'),
+            config()->integer('eventbus.rabbitmq.consumer.retry_delay_seconds'),
+        ));
     }
 
     public function boot(): void
     {
-        $this->commands([LlmUsageCommand::class, OutboxRelayCommand::class]);
+        $this->commands([LlmUsageCommand::class, OutboxRelayCommand::class, DeclareTopologyCommand::class, ReplayDlqCommand::class]);
 
         $this->callAfterResolving(EngineManager::class, function (EngineManager $manager): void {
             $manager->extend('elasticsearch', fn (): ElasticsearchScoutEngine => new ElasticsearchScoutEngine);
@@ -155,22 +166,5 @@ class SharedServiceProvider extends ServiceProvider
     {
         /** @var array<string, string> */
         return config('translation.glossaries');
-    }
-
-    private static function rabbitMqChannel(): AMQPChannel
-    {
-        $connection = new AMQPStreamConnection(
-            config()->string('eventbus.rabbitmq.host'),
-            config()->integer('eventbus.rabbitmq.port'),
-            config()->string('eventbus.rabbitmq.user'),
-            config()->string('eventbus.rabbitmq.password'),
-            config()->string('eventbus.rabbitmq.vhost'),
-            connection_timeout: (float) config()->integer('eventbus.rabbitmq.connect_timeout'),
-            read_write_timeout: (float) config()->integer('eventbus.rabbitmq.read_write_timeout'),
-            heartbeat: config()->integer('eventbus.rabbitmq.heartbeat'),
-            channel_rpc_timeout: (float) config()->integer('eventbus.rabbitmq.read_write_timeout'),
-        );
-
-        return $connection->channel();
     }
 }
