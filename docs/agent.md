@@ -197,7 +197,7 @@ The listings are searchable in English, French and Spanish (ADR 0061, [multiling
 
 ## Evals
 
-`make evals` runs the Pest group `evals` (`tests/Evals`); `make test` does not (`phpunit.xml` excludes the group). The 44 cases are JSON files in `tests/Fixtures/llm` (and 3 more of the judge in `tests/Fixtures/judge`, below):
+`make evals` runs the Pest group `evals` (`tests/Evals`); `make test` does not (`phpunit.xml` excludes the group). The cases are JSON files in `tests/Fixtures/llm` (and those of the judge in `tests/Fixtures/judge`, below):
 
 | Case | What it checks |
 |---|---|
@@ -250,7 +250,7 @@ Five of the older cases, three of the injection cases and the cost-ceiling case 
 ## How to run and use
 
 ```sh
-make evals                                   # the 44 eval cases and the 3 judge cases
+make evals                                   # the eval cases and the judge cases
 make usage                                   # model calls, cost and latency by model and purpose
 make evals ARGS="--filter=step-limit"
 make test ARGS="tests/Unit/Agent tests/Feature/Agent"   # the parts and the loop

@@ -2,7 +2,7 @@
 
 ## Context
 
-TODO
+The project is the back end of a car-listings assistant: a public read API over listings (filters, full-text, vector and hybrid search in English, French and Spanish), retrieval over dealer documents with citations, and a chat agent that answers with tools and can propose a request to a dealer, which becomes a lead only when the user confirms it. A confirmed lead is announced through a transactional outbox and delivered to the dealer by an idempotent consumer. Everything runs in Docker; PostgreSQL with pgvector holds the data, the vectors and the full-text indexes. No real model, embedder, translator or mail transport is wired in: the stand-ins are listed in the [README](../README.md#what-is-real-and-what-is-a-stand-in).
 
 ## Components
 
@@ -32,7 +32,9 @@ TODO
 | `swagger-ui` | `swaggerapi/swagger-ui` | Local only: renders the API contract from `openapi/openapi.yaml`. |
 | `redis` | `redis` | Local, profile `redis`: queue, cache and sessions when selected (ADR 0034). |
 | `horizon` | `docker/php/Dockerfile` | Local, profile `redis`: Laravel Horizon, the worker for `QUEUE_CONNECTION=redis`; same build and environment as `app`. |
+| `scheduler` | `docker/php/Dockerfile` | Local, profile `scheduler`: `php artisan schedule:work`, which runs the scheduled commands of `routes/console.php` (the outbox relay every minute; `conversations:purge` and `events:prune` daily); same build and environment as `app`. |
 | `rabbitmq` | `rabbitmq` | Local, profile `rabbitmq`: broker for `EVENT_BUS_DRIVER=rabbitmq` (the outbox relay publishes to it and `leads:notify-dealer` consumes from it, [events.md](events.md)); management UI on 127.0.0.1:15673. |
+| `consumer` | `docker/php/Dockerfile` | Local, profile `rabbitmq`: `php artisan leads:notify-dealer` with `EVENT_BUS_DRIVER=rabbitmq` in its own environment block and `restart: unless-stopped`, because the consumer exits when the broker connection is lost (ADR 0069). |
 
 ## Images
 
@@ -61,7 +63,7 @@ The ZTS base comes from the official FrankenPHP image (ADR 0029).
 ```
 compose.yaml          app, nginx, postgres (healthcheck, pgdata volume, init.sql: vector extension, test database)
   + compose.local.yaml        dev target, code mount, ports on 127.0.0.1, Xdebug switch, swagger-ui,
-                              optional services behind profiles (redis, horizon, rabbitmq)
+                              optional services behind profiles (redis, horizon, scheduler, rabbitmq, consumer)
   + compose.test.yaml         dev target, code mount, no ports; CI uses it too
   + compose.staging.yaml      prod target
   + compose.production.yaml   prod target
@@ -73,9 +75,11 @@ compose.yaml          app, nginx, postgres (healthcheck, pgdata volume, init.sql
 | 8081 | swagger-ui |
 | 5432 | postgres |
 
-Dev containers: `app` and `horizon` run as `${HOST_UID}:${HOST_GID}`, exported by the Makefile from `id -u` and `id -g`, so the files they write into the mounted checkout belong to the host user (ADR 0035). The dev targets set `COMPOSER_HOME=/tmp/composer` and, for FrankenPHP, make `/data` and `/config` writable for that uid. This is why `docker compose` must be called through `make`.
+Dev containers: `app`, `horizon`, `scheduler` and `consumer` run as `${HOST_UID}:${HOST_GID}`, exported by the Makefile from `id -u` and `id -g`, so the files they write into the mounted checkout belong to the host user (ADR 0035). The dev targets set `COMPOSER_HOME=/tmp/composer` and, for FrankenPHP, make `/data` and `/config` writable for that uid. This is why `docker compose` must be called through `make`.
 
 Smoke check: `make smoke` runs `curl` in the `nginx` container against `http://127.0.0.1/up`, so the request goes through nginx and needs no published port; it fails unless the status is 200. CI job `smoke` of `.github/workflows/ci.yml` runs it for both runtimes with `ENV=test`.
+
+Readiness: `GET /up` is 200 once the framework boots, whatever the state of the database. `make artisan CMD=app:ready` (`App\Shared\Console\ReadinessCommand`) also checks that the database answers, that no migration is pending, that the `vector` extension is installed and that the configured drivers resolve (an unknown driver name, or `LLM_PROVIDER=rule_based` in production); it exits non-zero with a line per problem. Nothing calls it automatically: a deploy runs it after the migrations.
 
 Xdebug: off by default, `make up XDEBUG_MODE=debug` turns it on.
 
@@ -194,12 +198,13 @@ ADR 0022 lists them; one environment variable selects each implementation, code 
 | LLM | `LLM_PROVIDER` | `fake` | `rule_based` (a mock for demonstrations, ADR 0059), `anthropic`, `openai` (stubs) | `App\Shared\Llm\LlmClient`, `config/llm.php` |
 | Translation | `TRANSLATION_PROVIDER` | `glossary` (a mock, ADR 0062) | `llm` (stub) | `App\Shared\Translation\Translator`, `config/translation.php` |
 | Domain events | `EVENT_BUS_DRIVER` | `log` | `rabbitmq` (profile `rabbitmq`) | `App\Shared\Events\EventBus`, `config/eventbus.php` |
+| Log format | `LOG_FORMAT` | `json` in `staging` and `production`, `line` elsewhere (ADR 0073) | `json`, `line` | Laravel's logging, `App\Shared\Logging\StructuredLogFormatter`, `config/logging.php` |
 
 Hybrid search is the exception to the vector store swap point: it reads the pgvector column in its own SQL and refuses to run under another `VECTOR_STORE` (ADR 0045; the vector and hybrid retrieval over document chunks too, ADR 0051); full-text search over listings is PostgreSQL, not Scout (ADR 0046).
 
 A driver is switched by setting its variable in the committed `envs/<env>.env` (non-secret configuration, ADR 0010); the secrets file holds only secrets.
 
-Optional services run as compose profiles defined in `compose.local.yaml` (ADR 0034) and enabled through `COMPOSE_PROFILES`: `redis` (Redis and Horizon) and `rabbitmq`. Plain `make up` starts none of them. Staging and production define none.
+Optional services run as compose profiles defined in `compose.local.yaml` (ADR 0034) and enabled through `COMPOSE_PROFILES`: `redis` (Redis and Horizon), `scheduler` (the scheduled commands) and `rabbitmq` (the broker and the lead consumer). Plain `make up` starts none of them. Staging and production define none.
 
 Keys the stack would otherwise miss (the RabbitMQ user and password, provider API keys) come from the committed `envs/mock.env` for `local` and `test`; real values in the local secrets file override them (ADR 0031).
 
@@ -212,9 +217,9 @@ No `.env` in the application root (ADR 0004). The same files feed compose and th
 ```
 envs/<env>.env ──┐
                  ├──▶ make ──▶ docker compose --env-file   → ${VAR} in compose files (e.g. POSTGRES_* from DB_*)
-~/.config/       │
-car_agent/       └──▶ compose.<env>.yaml env_file          → app container environment
-<env>.env (optional, secrets)
+envs/secrets/    │
+<env>.env        └──▶ compose.<env>.yaml env_file          → app container environment
+(optional; staging and production get secrets from the platform, ADR 0013)
                                                              │
                                                              ▼
                                          php-fpm workers (clear_env = no) or Octane → Laravel env()
@@ -232,4 +237,4 @@ nginx is the only peer of `app` (the app ports are not published). `bootstrap/ap
 2. nginx passes it to `app`: under `fpm` over FastCGI to php-fpm, always with `public/index.php` as the script; under `frankenphp` as an HTTP request to Octane on port 8000, with the upstream `Server` header hidden.
 3. Laravel handles it and reads or writes PostgreSQL. Under Octane the application stays booted between requests, so code must not keep per-request state in singletons or static properties (ADR 0022).
 
-Decisions behind this design are recorded in [adr/](adr/).
+Decisions behind this design are recorded in the [ADR index](adr/README.md).
