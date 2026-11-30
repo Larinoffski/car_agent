@@ -82,6 +82,7 @@ it('refuses to record an event outside a transaction', function () {
     // The test itself runs in a transaction, so the check is made on a connection without one.
     DB::rollBack();
     try {
+        expect(DB::transactionLevel())->toBe(0);
         expect(fn () => app(Outbox::class)->record('lead.created', ['lead_id' => 1]))->toThrow(LogicException::class);
     } finally {
         DB::beginTransaction();
