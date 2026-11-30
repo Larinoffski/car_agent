@@ -5,6 +5,7 @@ use App\Modules\Listings\Enums\FuelType;
 use App\Modules\Listings\Enums\SearchMode;
 use App\Modules\Listings\Enums\Transmission;
 use App\Modules\Listings\Models\Listing;
+use App\Shared\Translation\Language;
 use Illuminate\Support\Facades\DB;
 use Illuminate\Testing\TestResponse;
 
@@ -222,4 +223,58 @@ it('loads the dealers of all hits without one query per hit and never selects th
     foreach ($loads as $sql) {
         expect($sql)->not->toContain('"embedding"')->not->toContain('"search_vector"')->not->toContain('*');
     }
+});
+
+// translatedListing() comes from TranslatedSearchTest.php.
+
+it('searches English and reports the language when lang is not given', function () {
+    $listing = translatedListing('Heated seats and a backup camera.');
+
+    $response = gql('{ searchListings(query: "backup camera") { id language translation { title } } }')->assertOk();
+
+    expect($response->json('errors'))->toBeNull()
+        ->and($response->json('data.searchListings'))->toBe([['id' => (string) $listing->id, 'language' => 'EN', 'translation' => null]]);
+});
+
+it('searches the translations with lang and returns the translated text next to the original', function (string $lang, string $query, string $description) {
+    $listing = translatedListing('Heated seats and a backup camera.');
+
+    $response = gql('query ($q: String!, $lang: Language) { searchListings(query: $q, lang: $lang) { id language description translation { language title description } } }', ['q' => $query, 'lang' => $lang])->assertOk();
+
+    expect($response->json('errors'))->toBeNull()
+        ->and($response->json('data.searchListings.0.id'))->toBe((string) $listing->id)
+        ->and($response->json('data.searchListings.0.language'))->toBe($lang)
+        ->and($response->json('data.searchListings.0.description'))->toBe('Heated seats and a backup camera.')
+        ->and($response->json('data.searchListings.0.translation'))->toBe(['language' => $lang, 'title' => '2019 Toyota Camry '.($lang === 'FR' ? 'Sport' : 'Deportivo'), 'description' => $description]);
+})->with([
+    'French' => ['FR', 'caméra de recul', 'Sièges chauffants et une caméra de recul.'],
+    'Spanish' => ['ES', 'cámara de reversa', 'Asientos calefactados y una cámara de reversa.'],
+]);
+
+it('returns what the REST search returns for a translated search', function () {
+    translatedListing('Heated seats and a backup camera.');
+    translatedListing('Heated seats.');
+
+    $rest = $this->getJson('/api/v1/listings/search?'.http_build_query(['q' => 'sièges chauffants', 'lang' => 'fr']))->assertOk()->json('data');
+    $graphql = gql('{ searchListings(query: "sièges chauffants", lang: FR) { id score translation { title description } } }')->assertOk()->json('data.searchListings');
+
+    expect($graphql)->toHaveCount(count($rest))->not->toBeEmpty();
+    foreach ($rest as $i => $row) {
+        expect($graphql[$i]['id'])->toBe((string) $row['id'])
+            ->and($graphql[$i]['score'])->toBe($row['score'])
+            ->and($graphql[$i]['translation'])->toBe(['title' => $row['translation']['title'], 'description' => $row['translation']['description']]);
+    }
+});
+
+it('rejects a language that the schema does not know', function () {
+    $response = gql('{ searchListings(query: "camry", lang: DE) { id } }')->assertOk();
+
+    expect($response->json('errors.0.message'))->toContain('DE');
+});
+
+it('names the values of Language after the languages of the application', function () {
+    $response = gql('{ __type(name: "Language") { enumValues { name } } }')->assertOk();
+
+    expect(array_column($response->json('data.__type.enumValues'), 'name'))
+        ->toEqualCanonicalizing(array_map(fn (Language $case): string => strtoupper($case->value), Language::cases()));
 });

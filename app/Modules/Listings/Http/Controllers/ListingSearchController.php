@@ -11,6 +11,7 @@ use App\Modules\Listings\Http\Requests\ListingSearchRequest;
 use App\Modules\Listings\Http\Resources\ListingSearchHitResource;
 use App\Modules\Listings\Search\ListingSearch;
 use App\Modules\Listings\Search\ListingSearchRules;
+use App\Shared\Translation\Language;
 use Illuminate\Http\Resources\Json\AnonymousResourceCollection;
 
 class ListingSearchController extends Controller
@@ -28,13 +29,16 @@ class ListingSearchController extends Controller
 
         $mode = $request->enum('mode', SearchMode::class) ?? SearchMode::Hybrid;
 
+        $language = $request->enum('lang', Language::class) ?? Language::En;
+
         $hits = $search->search(
             $mode,
             $request->string('q')->toString(),
             $request->filled('limit') ? $request->integer('limit') : ListingSearchRules::DEFAULT_LIMIT,
             $filters,
+            $language,
         );
 
-        return ListingSearchHitResource::collection($hits)->additional(['meta' => ['mode' => $mode->value]]);
+        return ListingSearchHitResource::collection($hits)->additional(['meta' => ['mode' => $mode->value, 'lang' => $language->value]]);
     }
 }

@@ -6,6 +6,7 @@ use App\Modules\Listings\Enums\BodyType;
 use App\Modules\Listings\Enums\FuelType;
 use App\Modules\Listings\Enums\SearchMode;
 use App\Modules\Listings\Enums\Transmission;
+use App\Shared\Translation\Language;
 use Illuminate\Validation\Rule;
 
 /**
@@ -26,6 +27,7 @@ final class ListingSearchRules
         return [
             'q' => ['required', 'string', 'min:1', 'max:200'],
             'mode' => ['nullable', Rule::enum(SearchMode::class)],
+            'lang' => ['nullable', Rule::enum(Language::class)],
             'limit' => ['nullable', 'integer', 'between:1,'.ListingSearch::MAX_LIMIT],
             ...self::filters(),
         ];

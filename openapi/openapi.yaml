@@ -116,8 +116,16 @@ paths:
           the fused rank score, the sum of `1 / (k + rank)` over the lists the listing is in (`k` is 60 by
           default), so it is small (at most `2 / (k + 1)`).
 
+        `lang` is the language of the query (`en` by default). `en` searches the listings, as written. `fr` and `es`
+        search the translations of the listings into that language, made at write time by `listings:translate`: the
+        full-text list uses the text search configuration of the language (`french`, `spanish`), the vector list the
+        embeddings of the translations, and the filters, the `active` rule and the `score` mean the same as in
+        English. Each hit then carries the translation that matched in `translation`; `title` and `description` stay
+        the English original. A listing that has no translation in the language is not found by a search in it. The
+        translations of this deployment come from a glossary stand-in for machine translation (not fluent text).
+
         Scores are comparable within one response only, never between modes. The mode that answered is returned
-        in `meta.mode`. There is no pagination: the response holds at most `limit` listings. Filters are optional,
+        in `meta.mode`, the language that was searched in `meta.lang`. There is no pagination: the response holds at most `limit` listings. Filters are optional,
         exact and combine with AND, in every mode. A `q` without any letter or digit has nothing to match and
         gives an empty `data`. Every call runs a query (and, but for `fulltext`, the embedder), so the endpoint is
         rate limited per client address (60 requests a minute by default): beyond that it answers 429 with a
@@ -136,6 +144,10 @@ paths:
           in: query
           description: How the listings are matched; see the description of the operation.
           schema: { $ref: "#/components/schemas/SearchMode" }
+        - name: lang
+          in: query
+          description: The language of `q`; see the description of the operation.
+          schema: { $ref: "#/components/schemas/Language" }
         - name: limit
           in: query
           schema: { type: integer, minimum: 1, maximum: 50, default: 10 }
@@ -175,9 +187,10 @@ paths:
                     items: { $ref: "#/components/schemas/ListingHit" }
                   meta:
                     type: object
-                    required: [mode]
+                    required: [mode, lang]
                     properties:
                       mode: { $ref: "#/components/schemas/SearchMode" }
+                      lang: { $ref: "#/components/schemas/Language" }
         "422":
           description: A query parameter is missing or invalid.
           content:
@@ -688,6 +701,21 @@ components:
       description: |
         `fulltext`: PostgreSQL full-text search. `vector`: nearest embeddings by cosine similarity. `hybrid`: both,
         fused with Reciprocal Rank Fusion.
+    Language:
+      type: string
+      enum: [en, fr, es]
+      default: en
+      description: |
+        A language of the application. `en` is the language the listings are written in; `fr` (French) and `es`
+        (Spanish) are translations made at write time.
+    ListingTranslation:
+      description: The translation of a listing that a search in French or Spanish matched.
+      type: object
+      required: [language, title, description]
+      properties:
+        language: { type: string, enum: [fr, es] }
+        title: { type: string }
+        description: { type: string }
     ListingHit:
       description: A listing found by a search, with how well it matches the query.
       allOf:
@@ -695,6 +723,9 @@ components:
         - type: object
           required: [score]
           properties:
+            translation:
+              $ref: "#/components/schemas/ListingTranslation"
+              description: Present for a search in `fr` or `es`, absent for `en`. `title` and `description` of the listing are the English original.
             score:
               type: number
               minimum: 0
