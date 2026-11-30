@@ -167,6 +167,23 @@ curl -s $B/chat/<id>
 
 Environments and secrets: [envs/README.md](envs/README.md). Architecture: [docs/architecture.md](docs/architecture.md). `make help` lists all targets.
 
+## Where an LLM is not used
+
+The rule is [ADR 0072](docs/adr/0072-an-llm-is-used-only-where-deterministic-code-cannot-do-the-task.md): a model is used only where the task needs language understanding or generation that deterministic code cannot give, and never as the authority for facts, permissions, money, identity or side effects.
+
+| Task | What does it | Where | Evidence |
+|---|---|---|---|
+| Filter, sort and paginate listings | SQL with indexes chosen by plans | `ListingController`, [docs/db-performance.md](docs/db-performance.md) | the deep cursor page reads 21 rows in 0.017 ms with the row-comparison bound, 100022 rows in 133.3 ms without it |
+| Exact and keyword matching | full-text search (`tsvector`) | `ListingFullTextSearch`, [docs/retrieval-eval.md](docs/retrieval-eval.md) | `keyword` recall@10: full-text 1.000, hybrid 0.992, vector 0.915 (partly an artefact of the labels); overall full-text 0.706 ties hybrid 0.706; hybrid adds no empty results (0 against 12), not recall |
+| What to re-embed, re-chunk, re-translate; duplicate events | content hashes and unique keys | `EmbeddingHash`, `processed_events`, [docs/events.md](docs/events.md) | `tests/Unit/Shared/EmbeddingHashTest.php`, `tests/Feature/Events/NotifyDealerTest.php` |
+| Which listing ids and citations may appear in an answer | set membership against tool results | `Grounding`, [docs/agent.md](docs/agent.md) | `tests/Unit/Agent/FinalAnswerTest.php` |
+| Which tools run; whether a lead exists | allow-list, JSON Schema, the user's own confirm call, email taken from the user's messages | `ToolExecutor`, `PendingActionService` | `tests/Feature/Agent/LeadConfirmationTest.php`, `CreateDealerLeadToolTest.php` |
+| Comparison of listings, cost, limits | integer arithmetic | `CompareListingsTool`, `LlmPricing` | `tests/Feature/Agent/ListingToolsTest.php`, `tests/Unit/Shared/LlmPricingTest.php`, `tests/Feature/Agent/CostLimitTest.php` |
+| Language of a search | stop-word and diacritics heuristic (wrong on short or mixed text, as documented) | `LanguageDetector` | `tests/Unit/Agent/LanguageDetectorTest.php` |
+| Retries, fallback model, timeouts | code around the model | `ResilientLlmClient`, [docs/observability.md](docs/observability.md) | `tests/Unit/Shared/ResilientLlmClientTest.php` |
+
+The model is for choosing a tool and its arguments from free text and for composing the answer in the user's language. There is no real model here: the model is a scripted fake or a rule-based mock, the embedder hashes words, the translator is a glossary and the answer judge is plumbing, so no number above is a model result. The first place a real semantic embedder would pay is the paraphrase queries, which score recall@10 0.000 to 0.036 in every search mode.
+
 ## Domain events and the dealer notification
 
 A confirmed lead is written to a transactional outbox in the same transaction (`lead.created`, identifiers only), published at least once by `outbox:relay` (run every minute by the scheduler; `make relay`), and consumed by `leads:notify-dealer` (`make consume`), which mails the dealer once per event and marks the lead `sent`. Nothing is really sent: with the default `MAIL_MAILER=log` the mail is written to the log, and with the default `EVENT_BUS_DRIVER=log` the relay only logs the event and there is no consumer. The RabbitMQ path needs `make up COMPOSE_PROFILES=rabbitmq`, `EVENT_BUS_DRIVER=rabbitmq` and `make topology`; failed deliveries go through a retry queue to a dead-letter queue that `make replay-dlq` empties. The flow and its guarantees: [docs/events.md](docs/events.md); the runbook: [docs/runbooks/replay-dlq.md](docs/runbooks/replay-dlq.md).
