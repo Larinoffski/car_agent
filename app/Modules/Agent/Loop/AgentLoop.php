@@ -115,7 +115,7 @@ final readonly class AgentLoop
                 $response = $this->llm->chat(new LlmRequest($this->settings->model, $system, $run->messages, $tools, $this->settings->maxOutputTokens));
             } catch (Throwable $e) {
                 // Not the exception itself: its message and trace can carry text of the request (ADR 0064). The attempts are in `llm_calls`.
-                $this->logger->error('The model client failed.', ['exception' => $e::class, 'error' => LlmErrorText::sanitise($e->getMessage())]);
+                $this->logger->error('The model client failed.', ['exception' => $e::class, 'error' => LlmErrorText::of($e)]);
 
                 return $this->stopped($run, StopCause::ProviderError);
             }

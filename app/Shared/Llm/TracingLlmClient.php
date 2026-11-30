@@ -77,13 +77,13 @@ final readonly class TracingLlmClient implements LlmClient
                 'stop_reason' => $stop?->value,
                 'tool_names' => json_encode($tools, JSON_THROW_ON_ERROR),
                 'error_class' => $failure === null ? null : mb_substr(class_basename($failure), 0, 64),
-                'error_message' => $failure === null ? null : LlmErrorText::sanitise($failure->getMessage()),
+                'error_message' => $failure === null ? null : LlmErrorText::of($failure),
             ];
 
             DB::transaction(static fn (): bool => DB::table('llm_calls')->insert($row));
         } catch (Throwable $e) {
-            // The message of a QueryException holds the bound values; the sanitised one is enough to find the cause.
-            $this->logger->error('The trace of a model call could not be written.', ['exception' => $e::class, 'error' => LlmErrorText::sanitise($e->getMessage())]);
+            // The message of a QueryException holds the bound values (request id, tool names), so only the class and the code (SQLSTATE) are logged.
+            $this->logger->error('The trace of a model call could not be written.', ['exception' => $e::class, 'code' => $e->getCode()]);
         }
     }
 }

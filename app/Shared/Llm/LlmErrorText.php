@@ -2,15 +2,25 @@
 
 namespace App\Shared\Llm;
 
+use Throwable;
+
 /**
- * Makes an error message safe to store in `llm_calls` and to log: an email address and a run of digits that can be a
- * phone number are masked and the text is cut. A provider's error message can echo a part of the request, which holds
- * what a user typed; an adapter is told to keep it out (LlmException) and this is the second line, not the first.
+ * Decides what of a failure may be stored in `llm_calls` and logged (ADR 0064). Only the message of an LlmException
+ * is: its contract forbids request and response text, and it is masked and cut here as a second line. The message of
+ * any other throwable (an HTTP client or SDK exception carries the URL and a snippet of the response, which can echo
+ * what a user typed) is never taken: such a failure is recorded by its class name only.
  */
 final class LlmErrorText
 {
     public const int MAX_CHARS = 200;
 
+    /** @return string|null The sanitised message of an LlmException; null for any other throwable. */
+    public static function of(Throwable $failure): ?string
+    {
+        return $failure instanceof LlmException ? self::sanitise($failure->getMessage()) : null;
+    }
+
+    /** Masks an email address and a run of digits that can be a phone number, and cuts the text. */
     public static function sanitise(string $message): string
     {
         $text = preg_replace('/[^\s@<>"\']+@[^\s@<>"\']+\.[^\s@<>"\']+/u', '[email]', $message) ?? '';

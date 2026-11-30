@@ -30,3 +30,16 @@ it('lets no contact detail reach llm_calls or the log, in a run that proposes a 
         ->and($traces)->not->toContain('jane.buyer')->not->toContain('555')->not->toContain('Contact the dealer')
         ->and($logged)->not->toContain('jane.buyer')->not->toContain('555');
 });
+
+it('logs only the class of a client failure that is not an LlmException', function () {
+    $log = captureLog();
+    app(FakeLlmClient::class)->push(new RuntimeException('Client error: {"text":"Anna Petrova, 12 Elm Street, anna.p@mail.example"}'));
+
+    $outcome = app(ConversationService::class)->turn(null, 'Anna Petrova, 12 Elm Street', CHAT_READ_TOOLS);
+
+    $logged = (string) file_get_contents($log);
+    expect($outcome->result->stopCause->value)->toBe('provider_error')
+        ->and($logged)->toContain('The model client failed.')->toContain('RuntimeException')
+        ->and($logged)->not->toContain('Petrova')->not->toContain('Elm Street')->not->toContain('anna.p')
+        ->and(DB::table('llm_calls')->whereNotNull('error_class')->value('error_message'))->toBeNull();
+});
