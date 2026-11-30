@@ -7,7 +7,6 @@ use PhpAmqpLib\Channel\AMQPChannel;
 use PhpAmqpLib\Exception\AMQPTimeoutException;
 use PhpAmqpLib\Exchange\AMQPExchangeType;
 use PhpAmqpLib\Message\AMQPMessage;
-use RuntimeException;
 
 /**
  * Publishes to a durable topic exchange with persistent messages and publisher confirms.
@@ -49,11 +48,11 @@ final class RabbitMqEventBus implements EventBus
         try {
             $channel->wait_for_pending_acks_returns($this->confirmTimeout);
         } catch (AMQPTimeoutException $e) {
-            throw new RuntimeException("RabbitMQ did not confirm event [{$eventId}] within {$this->confirmTimeout}s.", 0, $e);
+            throw new EventBusFailure("RabbitMQ did not confirm event [{$eventId}] within {$this->confirmTimeout}s.", 0, $e);
         }
 
         if (($reason = $this->takeReturned()) !== null) {
-            throw new RuntimeException("RabbitMQ returned event [{$eventId}] as unroutable: {$reason}.");
+            throw new EventBusFailure("RabbitMQ returned event [{$eventId}] as unroutable: {$reason}.");
         }
     }
 
@@ -74,7 +73,7 @@ final class RabbitMqEventBus implements EventBus
         $channel = ($this->openChannel)();
         $channel->exchange_declare($this->exchange, AMQPExchangeType::TOPIC, false, true, false);
         $channel->set_nack_handler(static function (): never {
-            throw new RuntimeException('RabbitMQ did not confirm the published event (nack).');
+            throw new EventBusFailure('RabbitMQ did not confirm the published event (nack).');
         });
         $channel->set_return_listener(function (int $code, string $reason): void {
             $this->returned = "{$reason} ({$code})";

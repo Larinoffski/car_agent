@@ -8,7 +8,8 @@ use Throwable;
  * Decides what of a failure may be stored in `llm_calls` and logged (ADR 0064). Only the message of an LlmException
  * is: its contract forbids request and response text, and it is masked and cut here as a second line. The message of
  * any other throwable (an HTTP client or SDK exception carries the URL and a snippet of the response, which can echo
- * what a user typed) is never taken: such a failure is recorded by its class name only.
+ * what a user typed) is never taken: such a failure is recorded by its class name only. The relay and the consumer of
+ * domain events apply the same rule to their own exception types in FailureText, which reuses sanitise().
  */
 final class LlmErrorText
 {
