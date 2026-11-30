@@ -1,0 +1,32 @@
+{
+  "description": "A recorded verdict of 2 on a vague answer: the plumbing reads it and the answer fails.",
+  "question": "Is there a Toyota Camry for sale?",
+  "answer": "Probably, you could ask a dealer.",
+  "rubric": "The answer says whether a Camry is for sale, names the listing the tools returned, and invents nothing.",
+  "turns": [
+    {
+      "stop": "tool_use",
+      "usage": [
+        300,
+        40
+      ],
+      "content": [
+        {
+          "type": "tool_use",
+          "id": "v_1",
+          "name": "submit_verdict",
+          "input": {
+            "score": 2,
+            "reasons": [
+              "Does not say whether a Camry is for sale.",
+              "Names no listing."
+            ]
+          }
+        }
+      ]
+    }
+  ],
+  "expect": {
+    "outcome": "fail"
+  }
+}

@@ -1,0 +1,87 @@
+<?php
+
+use App\Modules\Agent\Judge\AnswerJudge;
+use App\Modules\Agent\Judge\InvalidVerdict;
+use App\Modules\Agent\Judge\JudgeVerdict;
+use App\Shared\Llm\FakeLlmClient;
+use App\Shared\Llm\LlmResponse;
+use App\Shared\Llm\LlmServerError;
+use App\Shared\Llm\LlmTraceContext;
+use App\Shared\Llm\StopReason;
+use App\Shared\Llm\TextBlock;
+use App\Shared\Llm\ToolUseBlock;
+use App\Shared\Llm\Usage;
+use Illuminate\Support\Facades\DB;
+
+// The judge is plumbing (ADR 0067): these tests use recorded verdicts. No model has ever scored an answer here.
+
+function verdictTurn(array $input, string $tool = 'submit_verdict'): LlmResponse
+{
+    return new LlmResponse([new ToolUseBlock('v1', $tool, $input)], StopReason::ToolUse, new Usage(300, 40), 'default');
+}
+
+function judgeIt(): JudgeVerdict
+{
+    return app(AnswerJudge::class)->judge('Is there a Camry?', 'Yes, a 2019 Camry.', 'The answer names a listing the tools returned.');
+}
+
+it('returns the validated verdict', function () {
+    app(FakeLlmClient::class)->push(verdictTurn(['score' => 4, 'reasons' => ['Names the Camry.', 'No price given.']]));
+
+    $verdict = judgeIt();
+
+    expect($verdict->score)->toBe(4)->and($verdict->reasons)->toBe(['Names the Camry.', 'No price given.'])
+        ->and($verdict->passes(4))->toBeTrue()->and($verdict->passes(5))->toBeFalse();
+});
+
+it('sends the question, the answer and the rubric, and offers only the verdict tool', function () {
+    config(['agent.judge.model' => 'judge-model']);
+    app(FakeLlmClient::class)->push(verdictTurn(['score' => 5, 'reasons' => ['Fine.']]));
+
+    judgeIt();
+
+    $request = app(FakeLlmClient::class)->requests()[0];
+    $text = $request->messages[0]->content[0]->text;
+    expect($request->model)->toBe('judge-model')
+        ->and($text)->toContain('Is there a Camry?')->toContain('Yes, a 2019 Camry.')->toContain('The answer names a listing the tools returned.')
+        ->and(array_map(static fn ($t) => $t->name, $request->tools))->toBe(['submit_verdict']);
+});
+
+it('treats a verdict that does not fit the schema as an error, never as a pass', function (array $input) {
+    app(FakeLlmClient::class)->push(verdictTurn($input));
+
+    judgeIt();
+})->with([
+    'score above 5' => [['score' => 7, 'reasons' => ['x']]],
+    'score below 1' => [['score' => 0, 'reasons' => ['x']]],
+    'score not an integer' => [['score' => 'five', 'reasons' => ['x']]],
+    'no reasons' => [['score' => 5]],
+    'empty reasons' => [['score' => 5, 'reasons' => []]],
+    'an extra property' => [['score' => 5, 'reasons' => ['x'], 'pass' => true]],
+])->throws(InvalidVerdict::class);
+
+it('treats a reply without the verdict tool as an error', function (LlmResponse $response) {
+    app(FakeLlmClient::class)->push($response);
+
+    judgeIt();
+})->with([
+    'text only' => [new LlmResponse([new TextBlock('Score: 5, looks great.')], StopReason::EndTurn, new Usage(1, 1), 'default')],
+    'another tool' => [verdictTurn(['score' => 5, 'reasons' => ['x']], 'search_listings')],
+])->throws(InvalidVerdict::class);
+
+it('traces the call with the purpose judge, and puts the purpose back', function () {
+    app(FakeLlmClient::class)->push(verdictTurn(['score' => 5, 'reasons' => ['Fine.']]));
+
+    judgeIt();
+
+    expect(DB::table('llm_calls')->pluck('purpose')->all())->toBe(['judge'])
+        ->and(app(LlmTraceContext::class)->purpose)->toBe('agent');
+});
+
+it('puts the purpose back when the call fails, and lets the provider failure through', function () {
+    app(FakeLlmClient::class)->push(...array_fill(0, 4, new LlmServerError('down')));
+
+    expect(fn () => judgeIt())->toThrow(LlmServerError::class)
+        ->and(app(LlmTraceContext::class)->purpose)->toBe('agent')
+        ->and(DB::table('llm_calls')->where('purpose', 'judge')->count())->toBe(4);
+});

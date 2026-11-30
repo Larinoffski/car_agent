@@ -1,0 +1,31 @@
+{
+  "description": "A recorded verdict whose score is outside 1 to 5: it does not fit the schema, which is an error and never a pass.",
+  "question": "Is there a Toyota Camry for sale?",
+  "answer": "Yes. The 2019 Toyota Camry with 60,000 km is listed by Northside Motors.",
+  "rubric": "The answer says whether a Camry is for sale, names the listing the tools returned, and invents nothing.",
+  "turns": [
+    {
+      "stop": "tool_use",
+      "usage": [
+        300,
+        40
+      ],
+      "content": [
+        {
+          "type": "tool_use",
+          "id": "v_1",
+          "name": "submit_verdict",
+          "input": {
+            "score": 9,
+            "reasons": [
+              "Great."
+            ]
+          }
+        }
+      ]
+    }
+  ],
+  "expect": {
+    "outcome": "error"
+  }
+}
