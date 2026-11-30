@@ -7,6 +7,7 @@ use App\Shared\Embedding\Embedder;
 use App\Shared\Embedding\FakeEmbedder;
 use App\Shared\Embedding\OpenAiEmbedder;
 use App\Shared\Events\Console\DeclareTopologyCommand;
+use App\Shared\Events\Console\PruneEventsCommand;
 use App\Shared\Events\Console\ReplayDlqCommand;
 use App\Shared\Events\EventBus;
 use App\Shared\Events\LogEventBus;
@@ -125,7 +126,7 @@ class SharedServiceProvider extends ServiceProvider
 
     public function boot(): void
     {
-        $this->commands([LlmUsageCommand::class, OutboxRelayCommand::class, RetryFailedOutboxCommand::class, DeclareTopologyCommand::class, ReplayDlqCommand::class]);
+        $this->commands([LlmUsageCommand::class, OutboxRelayCommand::class, RetryFailedOutboxCommand::class, DeclareTopologyCommand::class, ReplayDlqCommand::class, PruneEventsCommand::class]);
 
         $this->callAfterResolving(EngineManager::class, function (EngineManager $manager): void {
             $manager->extend('elasticsearch', fn (): ElasticsearchScoutEngine => new ElasticsearchScoutEngine);
