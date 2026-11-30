@@ -2,6 +2,7 @@
 
 use App\Shared\Events\EventBus;
 use App\Shared\Events\EventBusFailure;
+use App\Shared\Events\EventBusUnavailable;
 use App\Shared\Outbox\OutboxRelay;
 use Carbon\CarbonImmutable;
 use Illuminate\Support\Facades\DB;
@@ -57,7 +58,7 @@ it('records a failure, schedules the next attempt with exponential backoff and t
     expect($first)->toBe(['published' => 0, 'failed' => 1])
         ->and($row?->published_at)->toBeNull()
         ->and($row?->attempts)->toBe(1)
-        ->and($row?->last_error)->toContain('RuntimeException')->toContain('did not confirm')
+        ->and($row?->last_error)->toContain('EventBusFailure')->toContain('did not confirm')
         ->and(CarbonImmutable::parse((string) $row?->next_attempt_at)->diffInSeconds(now()))->toEqual(-5.0);
 
     // Not due yet: nothing is tried.
@@ -102,12 +103,71 @@ it('lets one failing event wait while the next ones are published', function () 
         ->and(DB::table('outbox_events')->where('event_id', $first)->value('published_at'))->toBeNull();
 });
 
-it('stops the batch at the first failure instead of waiting for the broker once per event', function () {
-    recordOutboxEvent();
-    recordOutboxEvent();
-    $this->bus->fails = new RuntimeException('down');
+it('does not let one failing event block the next ones in the same run', function () {
+    $this->travelTo(now()->startOfSecond());
+    $bad = recordOutboxEvent(['lead_id' => 1]);
+    $good = recordOutboxEvent(['lead_id' => 2]);
+    $this->bus->failsFor = [$bad => new EventBusFailure('RabbitMQ returned event as unroutable')];
 
-    expect(app(OutboxRelay::class)->relay(10))->toBe(['published' => 0, 'failed' => 1]);
+    $result = app(OutboxRelay::class)->relay(10);
+
+    expect($result)->toBe(['published' => 1, 'failed' => 1])
+        ->and($this->bus->ids())->toBe([$good])
+        ->and(DB::table('outbox_events')->where('event_id', $bad)->value('attempts'))->toBe(1);
+});
+
+it('stops the run at a failure of the bus itself: every other event would fail the same way', function () {
+    $first = recordOutboxEvent();
+    $second = recordOutboxEvent();
+    $this->bus->fails = new EventBusUnavailable('RabbitMQ did not confirm event within 5s.');
+
+    $result = app(OutboxRelay::class)->relay(10);
+
+    expect($result)->toBe(['published' => 0, 'failed' => 1])
+        ->and(DB::table('outbox_events')->where('event_id', $first)->value('attempts'))->toBe(1)
+        ->and(DB::table('outbox_events')->where('event_id', $second)->value('attempts'))->toBe(0);
+});
+
+it('parks an event at the attempt limit, logs it once at error level and no longer scans it', function () {
+    config(['outbox.max_attempts' => 3]);
+    $log = captureLog();
+    $this->travelTo(now()->startOfSecond());
+    $id = recordOutboxEvent();
+    $this->bus->fails = new EventBusFailure('RabbitMQ returned event as unroutable');
+
+    foreach ([1, 2, 3] as $_) {
+        app(OutboxRelay::class)->relay(10);
+        $this->travel(301)->seconds();
+    }
+
+    $row = DB::table('outbox_events')->where('event_id', $id)->first();
+    $errors = array_filter(capturedRecords($log), static fn (array $r): bool => $r['level_name'] === 'ERROR');
+    expect($row?->attempts)->toBe(3)
+        ->and($row?->failed_at)->not->toBeNull()
+        ->and($row?->published_at)->toBeNull()
+        ->and($errors)->toHaveCount(1);
+
+    // Parked: not scanned, whatever the clock says and whether or not the bus is back.
+    $this->bus->fails = null;
+    $this->travel(1)->days();
+    expect(app(OutboxRelay::class)->relay(10))->toBe(['published' => 0, 'failed' => 0])
+        ->and($this->bus->published)->toBe([])
+        ->and(DB::table('outbox_events')->where('event_id', $id)->value('attempts'))->toBe(3);
+});
+
+it('does not park an event for a failure of the bus itself, however often it happens', function () {
+    config(['outbox.max_attempts' => 2]);
+    $this->travelTo(now()->startOfSecond());
+    $id = recordOutboxEvent();
+    $this->bus->fails = new EventBusUnavailable('down');
+
+    foreach ([1, 2, 3] as $_) {
+        app(OutboxRelay::class)->relay(10);
+        $this->travel(301)->seconds();
+    }
+
+    $row = DB::table('outbox_events')->where('event_id', $id)->first();
+    expect($row?->attempts)->toBe(3)->and($row?->failed_at)->toBeNull();
 });
 
 it('keeps contact details and long text out of last_error', function () {
