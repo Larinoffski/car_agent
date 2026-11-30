@@ -108,7 +108,7 @@ it('keeps contact details out of the log', function () {
 
     $consumer->handle(delivered(leadEventBody()));
 
-    expect(implode(' ', $records))->not->toContain('jane')->not->toContain('buyer.example')->toContain('[email]');
+    expect(implode(' ', $records))->not->toContain('jane')->not->toContain('buyer.example')->not->toContain('Mail to')->toContain('RuntimeException');
 });
 
 /** A channel that delivers the given messages to the registered callback, one per wait(), then times out. */
