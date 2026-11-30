@@ -13,8 +13,10 @@ use App\Shared\Llm\LlmClient;
 use App\Shared\Llm\LlmRequest;
 use App\Shared\Llm\LlmResponse;
 use App\Shared\Llm\OpenAiLlmClient;
+use App\Shared\Llm\ResilientLlmClient;
 use App\Shared\Llm\StopReason;
 use App\Shared\Llm\TextBlock;
+use App\Shared\Llm\TracingLlmClient;
 use App\Shared\Llm\Usage;
 use App\Shared\Search\ElasticsearchScoutEngine;
 use App\Shared\Translation\GlossaryTranslator;
@@ -34,8 +36,23 @@ function resolveWith(string $contract, string $key, string $value): object
 {
     config([$key => $value]);
     app()->forgetInstance($contract);
+    $resolved = app($contract);
 
-    return app($contract);
+    return $resolved instanceof LlmClient ? undecorated($resolved) : $resolved;
+}
+
+/**
+ * The implementation inside the tracing and resilient decorators of the LlmClient binding (ADR 0064, ADR 0065).
+ */
+function undecorated(LlmClient $client): LlmClient
+{
+    while ($client instanceof ResilientLlmClient || $client instanceof TracingLlmClient) {
+        $inner = (new ReflectionProperty($client, 'inner'))->getValue($client);
+        assert($inner instanceof LlmClient);
+        $client = $inner;
+    }
+
+    return $client;
 }
 
 it('binds the configured implementation', function (string $contract, string $key, string $value, string $class) {
@@ -66,7 +83,7 @@ it('defaults to the implementations that need no optional service or secret', fu
         ->and(config('scout.driver'))->toBe('database')
         ->and(app(VectorStore::class))->toBeInstanceOf(PgvectorStore::class)
         ->and(app(Embedder::class))->toBeInstanceOf(FakeEmbedder::class)
-        ->and(app(LlmClient::class))->toBeInstanceOf(FakeLlmClient::class)
+        ->and(undecorated(app(LlmClient::class)))->toBeInstanceOf(FakeLlmClient::class)
         ->and(app(Translator::class))->toBeInstanceOf(GlossaryTranslator::class)
         ->and(app(EventBus::class))->toBeInstanceOf(LogEventBus::class);
 });
@@ -98,12 +115,13 @@ it('keeps the scripted LLM queue within one request', function () {
             'm',
         ),
     );
-    expect(app(LlmClient::class))->toBe(app(FakeLlmClient::class));
+    expect(undecorated(app(LlmClient::class)))->toBe(app(FakeLlmClient::class));
 
     // What Octane does after every request.
     app()->forgetScopedInstances();
 
-    $fresh = app(LlmClient::class);
+    // The fake itself is asked, not the client of the container: that one writes a trace row, and this test has no transaction.
+    $fresh = app(FakeLlmClient::class);
     expect($fresh->requests())->toBe([])
         ->and($fresh->chat(new LlmRequest('m', '', []))->content[0]->text)->toBe(FakeLlmClient::DEFAULT_ANSWER);
 });
@@ -119,5 +137,5 @@ it('allows the rule-based model outside production', function (string $environme
     config(['llm.provider' => 'rule_based']);
     app()->detectEnvironment(fn () => $environment);
 
-    expect(app(LlmClient::class))->toBeInstanceOf(RuleBasedLlmClient::class);
+    expect(undecorated(app(LlmClient::class)))->toBeInstanceOf(RuleBasedLlmClient::class);
 })->with(['local', 'testing', 'staging']);
