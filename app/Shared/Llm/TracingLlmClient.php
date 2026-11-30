@@ -20,6 +20,11 @@ use Throwable;
  */
 final readonly class TracingLlmClient implements LlmClient
 {
+    /** The tool names come from the model: only a few are kept, and short, so a row cannot grow with what a model emits. */
+    private const int MAX_TOOL_NAMES = 20;
+
+    private const int MAX_TOOL_NAME_CHARS = 64;
+
     public function __construct(
         private LlmClient $inner,
         private LlmPricing $pricing,
@@ -42,8 +47,8 @@ final readonly class TracingLlmClient implements LlmClient
 
         $tools = [];
         foreach ($response->content as $block) {
-            if ($block instanceof ToolUseBlock) {
-                $tools[] = $block->name;
+            if ($block instanceof ToolUseBlock && count($tools) < self::MAX_TOOL_NAMES) {
+                $tools[] = mb_substr($block->name, 0, self::MAX_TOOL_NAME_CHARS);
             }
         }
         $this->record($response->model, $started, $response->usage, $response->stopReason, $tools, null);
