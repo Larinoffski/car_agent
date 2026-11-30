@@ -37,5 +37,11 @@ The outbox relay delivers `lead.created` at least once and in no guaranteed orde
 - A lead reaches the dealer once in effect: duplicates of the event are absorbed, a failing mail is retried with a delay and ends in a queue a person can inspect and replay.
 - The dealer may get a duplicate mail after a crash in a narrow window.
 - Changing the retry delay needs the retry queue to be deleted first: the broker refuses a redeclaration with another ttl.
-- `processed_events` and the published rows of `outbox_events` grow; neither is pruned yet.
+- `events:prune` deletes `processed_events` rows (and published outbox rows) older than `outbox.retention_days` (30). The retention must exceed the longest time a message can sit in the retry path or the dead-letter queue before a replay: afterwards a replayed message is no longer recognised as processed (the lead status check still prevents a second mail for a lead already `sent`).
+- The consumer process exits on connection loss and must be restarted by a supervisor; nothing in this repository supervises it (it is not a compose service). A handler slower than twice the heartbeat can drop the connection.
+- The mail is sent inside the transaction that holds the lead row lock. Acceptable with the log mailer; before a real SMTP transport it must be revisited, for example with a short transaction that marks the lead as sending first, so a slow server does not hold the lock.
+- The delivery count is read from the `x-death` headers of the message: a publisher with broker credentials can forge them, so the broker credentials are the trust boundary.
+- The `x-failure` header and the logs carry the class (and SQLSTATE) of an arbitrary failure and the message only of `PoisonMessage` and `EventBusFailure` (the policy of ADR 0064): the header is readable by anyone with broker access.
+- `events:replay-dlq` stops at a failed republish, reports how many messages it moved and exits non-zero; the failed message stays in the dead-letter queue.
+- What was exercised against a real RabbitMQ and what only against mocked channels is listed in `docs/events.md`.
 - The messages in the dead-letter queue hold identifiers only, so it is safe to inspect.
