@@ -16,7 +16,7 @@ COMPOSE := docker compose -f compose.yaml -f compose.$(ENV).yaml \
 PHPSTAN = $(COMPOSE) run --rm --no-deps app vendor/bin/phpstan analyse --memory-limit=1G
 
 .DEFAULT_GOAL := help
-.PHONY: help config build up down ps logs sh artisan composer test usage seed embed translate retrieval-eval seed-docs index-docs rag-eval relay smoke lint phpstan psalm format pre-commit hooks sync
+.PHONY: help config build up down ps logs sh artisan composer test usage seed embed translate retrieval-eval seed-docs index-docs rag-eval relay topology consume replay-dlq smoke lint phpstan psalm format pre-commit hooks sync
 
 help: ## Show available targets
 	@grep -E '^[a-zA-Z_-]+:.*## ' $(MAKEFILE_LIST) | awk -F':.*## ' '{printf "  %-10s %s\n", $$1, $$2}'
@@ -81,6 +81,15 @@ rag-eval: ## Recall, MRR and nDCG of retrieval over dealer documents on the gold
 
 relay: ## Publish the due events of the outbox once (stack must be up); without ARGS="--once" it runs until stopped: make relay ARGS="--once --batch=50"
 	$(COMPOSE) exec app php artisan outbox:relay $(ARGS)
+
+topology: ## Declare the RabbitMQ exchange and queues of the lead consumer, idempotent (stack must be up, EVENT_BUS_DRIVER=rabbitmq): make topology
+	$(COMPOSE) exec app php artisan events:declare-topology
+
+consume: ## Consume lead.created and notify the dealer (stack must be up, EVENT_BUS_DRIVER=rabbitmq): make consume ARGS="--max-messages=10"
+	$(COMPOSE) exec app php artisan leads:notify-dealer $(ARGS)
+
+replay-dlq: ## Move dead-lettered messages back to the work queue (docs/runbooks/replay-dlq.md): make replay-dlq ARGS="--limit=10"
+	$(COMPOSE) exec app php artisan events:replay-dlq $(ARGS)
 
 smoke: ## Request /up through nginx from inside the compose network, fail unless it is 200 (stack must be up)
 	@code=$$($(COMPOSE) exec -T nginx curl -s -o /dev/null -w '%{http_code}' \
