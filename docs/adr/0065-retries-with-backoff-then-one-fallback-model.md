@@ -33,4 +33,6 @@ Providers fail in ways that pass (rate limits, overloads, dropped connections) a
 
 ## Consequences
 
+**The waits sleep inside the worker** (`SystemLlmClock::sleep`, `usleep`): under Octane a worker serves nothing else while it waits. They are bounded: each wait by `llm.retry.max_delay_ms`, the number of attempts by `llm.retry.max_attempts` (at most 10), and the total by the run's deadline (`agent.limits.timeout_seconds`) for an agent call and by `agent.judge.timeout_seconds` (30) for the judge's call, which has no run around it and sets a deadline of its own.
+
 A transient failure costs a delay and a trace row instead of a failed turn; a provider outage costs `max_attempts + 1` calls and up to the sum of the waits (0.5 + 1 s at the defaults, with jitter) before `provider_error`. The worst case of one run grows with the number of model calls, each of which may retry, but never past the run's wall-clock limit. The mapping from a real SDK to the four failures is the adapter's job and is untested until an adapter exists; nothing here has run against a provider. The loop's own wall-clock check uses `hrtime`, the retry deadline uses `LlmClock`; they agree under the real clock and are separate under a fake one.
