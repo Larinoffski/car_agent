@@ -31,7 +31,13 @@ final readonly class ToolOutput
         $cut = mb_strlen($value) > $this->maxFieldChars;
         $text = $cut ? mb_substr($value, 0, $this->maxFieldChars).'…[truncated]' : $value;
 
-        return self::OPEN.str_replace(['&', '<', '>'], ['&amp;', '&lt;', '&gt;'], $text).self::CLOSE;
+        return self::OPEN.self::escape($text).self::CLOSE;
+    }
+
+    /** The one escaping rule for text that is put between delimiters for the model: `&` first, then `<` and `>`. */
+    public static function escape(string $value): string
+    {
+        return str_replace(['&', '<', '>'], ['&amp;', '&lt;', '&gt;'], $value);
     }
 
     /**

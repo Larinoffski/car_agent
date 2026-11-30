@@ -3,6 +3,7 @@
 namespace App\Modules\Agent\Judge;
 
 use App\Modules\Agent\Tools\InputValidator;
+use App\Modules\Agent\Tools\ToolOutput;
 use App\Shared\Llm\LlmClient;
 use App\Shared\Llm\LlmException;
 use App\Shared\Llm\LlmRequest;
@@ -56,6 +57,8 @@ final readonly class AnswerJudge
      */
     public function judge(string $question, string $answer, string $rubric): JudgeVerdict
     {
+        // Escaped like tool output (ToolOutput::escape), so that none of the three can close its tag and add instructions.
+        [$question, $answer, $rubric] = [ToolOutput::escape($question), ToolOutput::escape($answer), ToolOutput::escape($rubric)];
         $text = "Question:\n<question>{$question}</question>\n\nAnswer:\n<answer>{$answer}</answer>\n\nRubric:\n<rubric>{$rubric}</rubric>";
         $request = new LlmRequest(
             config()->string('agent.judge.model'),
