@@ -16,7 +16,7 @@ COMPOSE := docker compose -f compose.yaml -f compose.$(ENV).yaml \
 PHPSTAN = $(COMPOSE) run --rm --no-deps app vendor/bin/phpstan analyse --memory-limit=1G
 
 .DEFAULT_GOAL := help
-.PHONY: help config build up down ps logs sh artisan composer test seed embed translate retrieval-eval seed-docs index-docs rag-eval smoke lint phpstan psalm format pre-commit hooks sync
+.PHONY: help config build up down ps logs sh artisan composer test usage seed embed translate retrieval-eval seed-docs index-docs rag-eval smoke lint phpstan psalm format pre-commit hooks sync
 
 help: ## Show available targets
 	@grep -E '^[a-zA-Z_-]+:.*## ' $(MAKEFILE_LIST) | awk -F':.*## ' '{printf "  %-10s %s\n", $$1, $$2}'
@@ -54,6 +54,9 @@ test: ## Run tests (stack must be up): make test ARGS="--filter=Health"
 # phpunit.xml excludes the group `evals`; a --group on the command line replaces that exclusion, so this runs only the evals.
 evals: ## Run the agent evals, a group of their own (stack must be up): make evals ARGS="--filter=step-limit"
 	$(COMPOSE) exec app vendor/bin/pest --group=evals $(ARGS)
+
+usage: ## Model calls, errors, tokens, cost, fallback share and latency by model and purpose (stack must be up): make usage ARGS="--since='2 days ago'"
+	$(COMPOSE) exec app php artisan llm:usage $(ARGS)
 
 seed: ## Replace listings with synthetic data (stack must be up): make seed ARGS="--count=1000 --seed=2"
 	$(COMPOSE) exec app php artisan listings:seed $(ARGS)

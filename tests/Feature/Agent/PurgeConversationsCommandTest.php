@@ -8,6 +8,7 @@ use App\Modules\Agent\Conversation\Models\PendingAction;
 use App\Modules\Agent\Conversation\PendingActionService;
 use App\Modules\Leads\Models\Lead;
 use Illuminate\Console\Scheduling\Schedule;
+use Illuminate\Support\Facades\DB;
 
 require_once __DIR__.'/Helpers.php';
 require_once __DIR__.'/ConversationHelpers.php';
@@ -85,4 +86,48 @@ it('is scheduled daily, with --force so that it also runs in production', functi
     $events = collect(app(Schedule::class)->events())->filter(fn ($event) => str_contains((string) $event->command, 'conversations:purge'));
 
     expect($events)->toHaveCount(1)->and($events->first()->expression)->toBe('0 0 * * *')->and($events->first()->command)->toContain('--force');
+});
+
+// The traces of model calls (ADR 0064) have a retention of their own, `llm.retention.trace_days`, applied by the same command.
+
+function traceDaysAgo(int $days, ?int $conversationId = null): void
+{
+    DB::table('llm_calls')->insert([
+        'conversation_id' => $conversationId, 'purpose' => 'agent', 'provider' => 'fake', 'model' => 'm', 'attempt' => 1,
+        'latency_ms' => 1, 'created_at' => now()->subDays($days),
+    ]);
+}
+
+it('deletes the traces older than the trace retention and keeps newer ones', function () {
+    config(['llm.retention.trace_days' => 90]);
+    traceDaysAgo(91);
+    traceDaysAgo(89);
+
+    $this->artisan('conversations:purge')->expectsOutputToContain('model-call traces')->assertSuccessful();
+
+    expect(DB::table('llm_calls')->count())->toBe(1)
+        ->and(now()->diffInDays(DB::table('llm_calls')->value('created_at'), true))->toBeLessThan(90);
+});
+
+it('keeps the trace of a purged conversation until the trace retention, without the link', function () {
+    $conversation = Conversation::byPublicId(conversationUsedDaysAgo(31));
+    traceDaysAgo(31, $conversation->id);
+    $before = DB::table('llm_calls')->count();
+
+    $this->artisan('conversations:purge')->assertSuccessful();
+
+    // The turn of the conversation wrote traces too: all of them stay, none points at the conversation any more.
+    expect(Conversation::query()->count())->toBe(0)
+        ->and($before)->toBeGreaterThan(1)
+        ->and(DB::table('llm_calls')->count())->toBe($before)
+        ->and(DB::table('llm_calls')->whereNotNull('conversation_id')->count())->toBe(0);
+});
+
+it('does not touch the traces when it refuses to run', function () {
+    traceDaysAgo(400);
+    app()->detectEnvironment(fn () => 'production');
+
+    $this->artisan('conversations:purge')->assertFailed();
+
+    expect(DB::table('llm_calls')->count())->toBe(1);
 });
