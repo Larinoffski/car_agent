@@ -84,6 +84,8 @@ return [
         'model' => env('AGENT_JUDGE_MODEL', 'default'),
         'max_output_tokens' => (int) env('AGENT_JUDGE_MAX_OUTPUT_TOKENS', 512),
         'pass_score' => (int) env('AGENT_JUDGE_PASS_SCORE', 4),
+        // Wall-clock budget of the judge's call for the retries of the client (ADR 0065): no run bounds it, so it has its own.
+        'timeout_seconds' => (int) env('AGENT_JUDGE_TIMEOUT_SECONDS', 30),
     ],
 
 ];
