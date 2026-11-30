@@ -9,6 +9,7 @@ use App\Modules\Agent\Conversation\Models\ConversationToolCall;
 use App\Modules\Agent\Conversation\Models\ConversationTurn;
 use App\Modules\Agent\Loop\AgentLoop;
 use App\Modules\Agent\Loop\AgentResult;
+use App\Shared\Llm\LlmTraceContext;
 use Illuminate\Support\Facades\DB;
 use Illuminate\Support\Str;
 use Illuminate\Validation\ValidationException;
@@ -23,11 +24,12 @@ use Throwable;
  * ConversationBusy at once instead of waiting. A mark expires after `agent.chat.busy_ceiling_seconds`, so a crashed
  * process does not hold the conversation for good; a turn that finishes after another one took over is not stored.
  * A run that failed (provider error, a limit) is a result like any other and is stored with its stop cause; an
- * exception, a bug, stores nothing and clears the mark.
+ * exception, a bug, stores nothing and clears the mark. A conversation whose traced calls reached the cost ceiling is refused
+ * before the mark is set (ConversationCostLimitReached, 403).
  */
 final readonly class ConversationService
 {
-    public function __construct(private AgentLoop $loop, private PendingActionService $actions) {}
+    public function __construct(private AgentLoop $loop, private PendingActionService $actions, private LlmTraceContext $trace, private ConversationCostGuard $cost) {}
 
     /**
      * @param  string|null  $conversationId  The public id; null starts a new conversation.
@@ -35,11 +37,12 @@ final readonly class ConversationService
      *
      * @throws ConversationNotFound When the id is given and names no conversation.
      * @throws ValidationException When the conversation already holds `agent.chat.max_turns` turns.
+     * @throws ConversationCostLimitReached When the conversation has used up its cost allowance (ADR 0066).
      * @throws ConversationBusy When a turn of the conversation is running, or this one was taken over before it finished.
      */
     public function turn(?string $conversationId, string $message, array $allowedTools): TurnOutcome
     {
-        [$conversation, $token, $history, $prior] = DB::transaction(function () use ($conversationId): array {
+        [$conversation, $token, $history, $prior, $position] = DB::transaction(function () use ($conversationId): array {
             $conversation = $conversationId === null
                 ? Conversation::query()->create(['public_id' => Str::uuid()->toString()])
                 : Conversation::lockedByPublicId($conversationId);
@@ -47,8 +50,13 @@ final readonly class ConversationService
                 throw ConversationBusy::running();
             }
             // Every turn sends the stored history to the model and reads all tool calls, so a conversation is bounded.
-            if ($conversation->turns()->count() >= config()->integer('agent.chat.max_turns')) {
+            $turns = $conversation->turns()->count();
+            if ($turns >= config()->integer('agent.chat.max_turns')) {
                 throw ValidationException::withMessages(['conversation_id' => 'This conversation has reached its maximum number of turns. Start a new conversation.']);
+            }
+            // Before the mark and before any model call: a conversation at its ceiling is refused for free.
+            if ($this->cost->reached($conversation->id)) {
+                throw ConversationCostLimitReached::reached();
             }
             $token = $conversation->markBusy();
 
@@ -58,8 +66,12 @@ final readonly class ConversationService
             $prior = PriorGrounding::fromToolCalls(array_values($conversation->toolCalls()->get()->map(static fn (ConversationToolCall $c) => $c->toToolCall())->all()))
                 ->with(new PriorGrounding(userTexts: array_values($conversation->turns()->get()->map(static fn (ConversationTurn $t): string => $t->user_message)->all())));
 
-            return [$conversation, $token, $history, $prior];
+            return [$conversation, $token, $history, $prior, $turns + 1];
         });
+
+        // The traces of this run carry the conversation and the turn; a row is written per attempt, as it happens.
+        $this->trace->conversationId = $conversation->id;
+        $this->trace->turnPosition = $position;
 
         try {
             $result = $this->loop->run($message, $history, $allowedTools, $prior);
@@ -84,10 +96,13 @@ final readonly class ConversationService
             });
         } catch (Throwable $e) {
             // Whatever went wrong, the next request must not wait for the ceiling. The cost of a run that threw is
-            // not recorded: the result is gone with the exception (the loop logged its usage when it finished).
+            // recorded all the same: `llm_calls` has a row per attempt, written when the attempt ended.
             Conversation::release($conversation->id, $token);
 
             throw $e;
+        } finally {
+            $this->trace->conversationId = null;
+            $this->trace->turnPosition = null;
         }
     }
 

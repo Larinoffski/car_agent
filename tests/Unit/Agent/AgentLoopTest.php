@@ -3,6 +3,7 @@
 use App\Modules\Agent\Answer\FinalAnswerSchema;
 use App\Modules\Agent\Answer\Grounding;
 use App\Modules\Agent\Answer\PriorGrounding;
+use App\Modules\Agent\Conversation\ConversationCostGuard;
 use App\Modules\Agent\Loop\AgentLoop;
 use App\Modules\Agent\Loop\AgentSettings;
 use App\Modules\Agent\Loop\StopCause;
@@ -13,10 +14,18 @@ use App\Modules\Agent\Tools\ToolExecutor;
 use App\Modules\Agent\Tools\ToolRegistry;
 use App\Modules\Agent\Tools\ToolResult;
 use App\Shared\Llm\FakeLlmClient;
+use App\Shared\Llm\FakeLlmClock;
 use App\Shared\Llm\LlmClient;
+use App\Shared\Llm\LlmCostLedger;
+use App\Shared\Llm\LlmRateLimited;
 use App\Shared\Llm\LlmRequest;
+use App\Shared\Llm\LlmRequestRejected;
 use App\Shared\Llm\LlmResponse;
+use App\Shared\Llm\LlmRetrySettings;
+use App\Shared\Llm\LlmServerError;
+use App\Shared\Llm\LlmTraceContext;
 use App\Shared\Llm\Message;
+use App\Shared\Llm\ResilientLlmClient;
 use App\Shared\Llm\Role;
 use App\Shared\Llm\StopReason;
 use App\Shared\Llm\TextBlock;
@@ -33,12 +42,12 @@ function loopSettings(int $steps = 8, int $tokens = 100000, float $seconds = 30.
 }
 
 /** @param  list<StubTool>  $tools */
-function loopFor(FakeLlmClient|LlmClient $llm, array $tools, ?AgentSettings $settings = null, ?RecordingLogger $logger = null): AgentLoop
+function loopFor(FakeLlmClient|LlmClient $llm, array $tools, ?AgentSettings $settings = null, ?RecordingLogger $logger = null, ?LlmTraceContext $trace = null, ?FakeLlmClock $clock = null): AgentLoop
 {
     $logger ??= new RecordingLogger;
     $registry = new ToolRegistry($tools);
 
-    return new AgentLoop($llm, $registry, new ToolExecutor($registry, new InputValidator, $logger), new InputValidator, new Grounding, new SystemPrompt, $settings ?? loopSettings(), $logger);
+    return new AgentLoop($llm, $registry, new ToolExecutor($registry, new InputValidator, $logger), new InputValidator, new Grounding, new SystemPrompt, $settings ?? loopSettings(), $logger, $trace ?? new LlmTraceContext, $clock ?? new FakeLlmClock, new ConversationCostGuard(new LlmCostLedger));
 }
 
 function textTurn(string $text, int $in = 10, int $out = 5): LlmResponse
@@ -530,4 +539,73 @@ it('knows every fallback answer, so that a check for the fallback covers all lan
         ->and(AgentLoop::isFallbackAnswer(AgentLoop::fallbackAnswer(Language::Fr)))->toBeTrue()
         ->and(AgentLoop::isFallbackAnswer(AgentLoop::fallbackAnswer(Language::Es)))->toBeTrue()
         ->and(AgentLoop::isFallbackAnswer('Here is your car.'))->toBeFalse();
+});
+
+// Provider failures and the wall clock (ADR 0065): the retries live in ResilientLlmClient, the deadline in the loop.
+
+/** @return array{AgentLoop, FakeLlmClient, FakeLlmClock} */
+function loopWithRetries(array $script, float $timeoutSeconds, ?RecordingLogger $logger = null): array
+{
+    $trace = new LlmTraceContext;
+    $clock = new FakeLlmClock;
+    $fake = (new FakeLlmClient)->push(...$script);
+    $client = new ResilientLlmClient($fake, $clock, $trace, new LlmRetrySettings(3, 0.5, 8.0, 'fallback-model'));
+
+    return [loopFor($client, [], loopSettings(seconds: $timeoutSeconds), $logger, $trace, $clock), $fake, $clock];
+}
+
+it('ends with provider_error and the fallback answer when the retries and the fallback are used up, and throws nothing', function () {
+    [$loop, $fake] = loopWithRetries(array_fill(0, 4, new LlmServerError('down')), 60.0);
+
+    $result = $loop->run('hello', [], []);
+
+    expect($result->stopCause)->toBe(StopCause::ProviderError)
+        ->and(AgentLoop::isFallbackAnswer($result->answer->answer))->toBeTrue()
+        ->and($fake->requests())->toHaveCount(4)
+        ->and($fake->requests()[3]->model)->toBe('fallback-model');
+});
+
+it('succeeds when a retry does', function () {
+    [$loop, $fake, $clock] = loopWithRetries([new LlmRateLimited('slow', 1.0), textTurn('Hello there.')], 60.0);
+
+    $result = $loop->run('hello', [], []);
+
+    expect($result->stopCause)->toBe(StopCause::Completed)->and($fake->requests())->toHaveCount(2)->and($clock->sleeps)->toBe([1.0]);
+});
+
+it('keeps the retries inside the wall-clock limit of the run', function () {
+    // 5 seconds for the run: one wait of 4 seconds fits, a second one (8 in all) does not, so the run ends there.
+    [$loop, $fake, $clock] = loopWithRetries(array_fill(0, 4, new LlmRateLimited('slow', 4.0)), 5.0);
+
+    $result = $loop->run('hello', [], []);
+
+    expect($result->stopCause)->toBe(StopCause::ProviderError)
+        ->and($fake->requests())->toHaveCount(2)
+        ->and($clock->now())->toBeLessThan(5.0);
+});
+
+it('does not retry at all when the run has no time left', function () {
+    [$loop, $fake, $clock] = loopWithRetries(array_fill(0, 4, new LlmServerError('down')), 0.0);
+
+    $result = $loop->run('hello', [], []);
+
+    expect($result->stopCause)->toBe(StopCause::ProviderError)->and($fake->requests())->toHaveCount(1)->and($clock->sleeps)->toBe([]);
+});
+
+it('leaves no deadline behind when the run is over', function () {
+    $trace = new LlmTraceContext;
+    $loop = loopFor((new FakeLlmClient)->push(textTurn('done')), [], trace: $trace);
+
+    $loop->run('hello', [], []);
+
+    expect($trace->deadline)->toBeNull();
+});
+
+it('does not log the message of a failed client unsanitised', function () {
+    $logger = new RecordingLogger;
+    [$loop] = loopWithRetries([new LlmRequestRejected('Rejected: the user jane.doe@example.com wrote nonsense')], 60.0, $logger);
+
+    $loop->run('hello', [], []);
+
+    expect(json_encode($logger->records))->not->toContain('jane.doe');
 });

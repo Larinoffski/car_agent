@@ -27,4 +27,7 @@ enum StopCause: string
 
     /** The LlmClient threw. */
     case ProviderError = 'provider_error';
+
+    /** The cost of the conversation's calls reached its ceiling (ADR 0066). */
+    case CostLimit = 'cost_limit';
 }
