@@ -2,9 +2,10 @@
 
 namespace App\Shared\Events;
 
+use App\Shared\StandIn;
 use Psr\Log\LoggerInterface;
 
-final class LogEventBus implements EventBus
+final class LogEventBus implements EventBus, StandIn
 {
     public function __construct(private readonly LoggerInterface $logger) {}
 

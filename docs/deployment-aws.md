@@ -75,7 +75,7 @@ Non-secret configuration is the committed environment file of the environment (A
 
 ## Migrations and `app:ready`
 
-Before a service update, a one-off ECS task from the new image runs `php artisan migrate --force`, then `php artisan app:ready`, which exits non-zero while a migration is pending, the database is unreachable, the `vector` extension is missing or a driver does not resolve. The services are updated only if the task succeeded. A migration that is not backward compatible with the running version is a decision for its author: this project has no expand-and-contract policy.
+Before a service update, a one-off ECS task from the new image runs `php artisan migrate --force`, then `php artisan app:ready`, which exits non-zero while a migration is pending, the database is unreachable, the `vector` extension is missing, a driver does not resolve or a stand-in (the fake or rule-based model client, the hashing embedder, the glossary translator, the log event bus) is bound in `staging` or `production`; `--allow-stand-ins` accepts the stand-ins knowingly (an environment that deliberately runs with some of them), and the command still prints which are bound. The services are updated only if the task succeeded. A migration that is not backward compatible with the running version is a decision for its author: this project has no expand-and-contract policy.
 
 ## Health checks
 

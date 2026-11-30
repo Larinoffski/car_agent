@@ -2,13 +2,15 @@
 
 namespace App\Shared\Embedding;
 
+use App\Shared\StandIn;
+
 /**
  * Deterministic and offline: every word is feature-hashed with a sign and the vector is L2-normalised.
  * Texts sharing words get a higher cosine similarity; the closeness is lexical, not semantic.
  * A text without word tokens gets an all-zero vector (not normalisable): callers must skip such texts, since
  * VectorStore implementations reject a zero vector.
  */
-final class FakeEmbedder implements Embedder
+final class FakeEmbedder implements Embedder, StandIn
 {
     public function __construct(private readonly int $dimensions) {}
 

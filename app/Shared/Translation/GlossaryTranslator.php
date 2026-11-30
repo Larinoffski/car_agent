@@ -2,6 +2,7 @@
 
 namespace App\Shared\Translation;
 
+use App\Shared\StandIn;
 use InvalidArgumentException;
 
 /**
@@ -18,7 +19,7 @@ use InvalidArgumentException;
  * entry that starts there wins, where the words of an entry are separated by whitespace only in the text. Keys of a
  * glossary are lowercase; when the source starts with a capital letter, so does the translation.
  */
-final class GlossaryTranslator implements Translator
+final class GlossaryTranslator implements StandIn, Translator
 {
     private const string WORD = "/[\\p{L}\\p{N}]+(?:['’-][\\p{L}\\p{N}]+)*/u";
 

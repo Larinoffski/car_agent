@@ -18,7 +18,7 @@ use Throwable;
  * that cannot be written is logged and the call goes on: tracing must never break the model call. The insert runs in
  * a transaction of its own (a savepoint when a transaction is open), so a failed insert cannot poison the caller's.
  */
-final readonly class TracingLlmClient implements LlmClient
+final readonly class TracingLlmClient implements DecoratesLlmClient
 {
     /** The tool names come from the model: only a few are kept, and short, so a row cannot grow with what a model emits. */
     private const int MAX_TOOL_NAMES = 20;
@@ -32,6 +32,11 @@ final readonly class TracingLlmClient implements LlmClient
         private LoggerInterface $logger,
         private string $provider,
     ) {}
+
+    public function inner(): LlmClient
+    {
+        return $this->inner;
+    }
 
     public function chat(LlmRequest $request): LlmResponse
     {
