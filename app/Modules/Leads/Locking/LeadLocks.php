@@ -9,6 +9,7 @@ use Closure;
 use Illuminate\Database\ConnectionInterface;
 use Illuminate\Database\Eloquent\Builder;
 use Illuminate\Database\QueryException;
+use LogicException;
 
 /**
  * The one place where the lock order of listings and leads lives (ADR 0071, docs/events.md).
@@ -21,7 +22,8 @@ use Illuminate\Database\QueryException;
  *
  * Two transactions that lock the same rows in the same order queue up and never wait for each other in a circle. A path that locks
  * a single lead (`NotifyDealer`) takes no listing lock; it only reads the listing, which never waits.
- * A writer takes its locks through `transaction()`, so that a lock it cannot get fails fast (SQLSTATE 55P03).
+ * A writer takes its locks through `transaction()`, so that a lock it cannot get fails fast (SQLSTATE 55P03). `transaction()` is top-level
+ * only: it throws a `LogicException` inside an open transaction, because `SET LOCAL lock_timeout` would outlive the call.
  */
 class LeadLocks
 {
@@ -36,9 +38,16 @@ class LeadLocks
      * @return T
      *
      * @throws LeadLocksBusy when a lock was not granted within `leads.lock_timeout_ms`; the transaction is rolled back
+     * @throws LogicException when a transaction is already open
      */
     public function transaction(Closure $work): mixed
     {
+        // SET LOCAL lasts until the end of the outermost transaction, so inside another one the timeout would leak into the work
+        // of its caller, and the conversion to LeadLocksBusy below would fire for locks that are not ours. Top level only.
+        if ($this->db->transactionLevel() > 0) {
+            throw new LogicException('LeadLocks::transaction() opens the outermost transaction itself: its lock timeout lasts until that one ends.');
+        }
+
         $timeout = config()->integer('leads.lock_timeout_ms');
 
         try {
