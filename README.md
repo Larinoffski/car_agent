@@ -167,6 +167,10 @@ curl -s $B/chat/<id>
 
 Environments and secrets: [envs/README.md](envs/README.md). Architecture: [docs/architecture.md](docs/architecture.md). `make help` lists all targets.
 
+## Domain events and the dealer notification
+
+A confirmed lead is written to a transactional outbox in the same transaction (`lead.created`, identifiers only), published at least once by `outbox:relay` (run every minute by the scheduler; `make relay`), and consumed by `leads:notify-dealer` (`make consume`), which mails the dealer once per event and marks the lead `sent`. Nothing is really sent: with the default `MAIL_MAILER=log` the mail is written to the log, and with the default `EVENT_BUS_DRIVER=log` the relay only logs the event and there is no consumer. The RabbitMQ path needs `make up COMPOSE_PROFILES=rabbitmq`, `EVENT_BUS_DRIVER=rabbitmq` and `make topology`; failed deliveries go through a retry queue to a dead-letter queue that `make replay-dlq` empties. The flow and its guarantees: [docs/events.md](docs/events.md); the runbook: [docs/runbooks/replay-dlq.md](docs/runbooks/replay-dlq.md).
+
 ## Project structure
 
 TBD
@@ -179,6 +183,10 @@ make test ARGS="--filter=Health"   # tests matching a name
 make evals                         # the agent evals (a separate group; make test skips them)
 make smoke                         # GET /up through nginx must answer 200
 make usage                         # the report of the traced model calls (docs/observability.md)
+make relay ARGS="--once"            # publish the due outbox events (docs/events.md)
+make topology                      # declare the RabbitMQ queues of the lead consumer (EVENT_BUS_DRIVER=rabbitmq)
+make consume                       # notify dealers from lead.created (EVENT_BUS_DRIVER=rabbitmq)
+make replay-dlq                    # move dead-lettered messages back to the work queue
 ```
 
 ```sh
