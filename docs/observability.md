@@ -1,0 +1,84 @@
+# Observability: tracing the model calls
+
+Every model call is visible, bounded in cost and survives provider failures. Decisions: ADR 0064 (the trace), 0065 (retries, fallback, typed failures), 0066 (cost ceiling), 0067 (the judge, which is traced too). **There is no real model behind any of it yet** (`LLM_PROVIDER=fake`, or the rule-based mock): what was run is the fake client and scripted failures. Nothing here has been seen against a provider, and the prices in `config/llm.php` are placeholders: no real price list was consulted.
+
+## What is recorded
+
+One row in `llm_calls` per model call **attempt**: a retry is a row, a failed attempt is a row, the attempt on the fallback model is a row.
+
+| Column | Meaning |
+|---|---|
+| `request_id` | the `X-Request-Id` of the request (null for an artisan run) |
+| `conversation_id`, `turn_position` | the conversation (null after its purge, or when there is none) and the position its turn takes |
+| `purpose` | `agent`, or `judge` for `AnswerJudge` |
+| `provider`, `model` | `LLM_PROVIDER`, and the model that answered (the model asked, when none did) |
+| `is_fallback`, `attempt` | the attempt is on the fallback model; its number, counted across the primary model and the fallback (3 attempts and a fallback: 1, 2, 3, then 4 with `is_fallback`) |
+| `input_tokens`, `output_tokens` | from the response; 0 for a failed attempt |
+| `cost_micros` | integer micro-units of the currency (1 000 000 = 1 unit); null when the model has no price in `config/llm.php`; 0 for a failed attempt of a priced model |
+| `latency_ms` | measured in PHP around the attempt, failed or not |
+| `stop_reason` | `end_turn`, `tool_use`, `max_tokens`; null for a failed attempt |
+| `tool_names` | JSON list of the tools the model asked for in that response |
+| `error_class`, `error_message` | the short class name of the failure (`LlmServerError`, ...) and its message, sanitised and cut to 200 characters |
+| `created_at` | when the attempt ended |
+
+**Deliberately not recorded:** the prompt, the completion, the tool inputs and results, the user's message. Conversations hold contact details (ADR 0057); the trace says what happened and what it cost, not what was said. An error message is masked (email addresses, digit runs that can be phone numbers) before it is stored or logged. Tests seed a run whose messages and provider error contain an email and a phone number and check that neither reaches `llm_calls` or the log.
+
+The cost is computed from the response's model name and the price table; the rounding is half up, once, on the total of input and output. A model missing from the table gets null and one warning per request in the log (`A model call has no price in config/llm.php; its cost is recorded as unknown.`).
+
+## The request id
+
+`/api/*` and `/graphql` take a well-formed `X-Request-Id` (1 to 64 characters of letters, digits, `.`, `_`, `-`) or generate a UUID, and put it into the log context (every log line of the request has `request_id` in its `extra`), the trace context (every `llm_calls` row) and the response header, error responses included. Other routes are not touched. A client value that is too long or has other characters is ignored, not rejected.
+
+```sh
+curl -si -X POST http://127.0.0.1:8080/api/v1/chat -H 'Content-Type: application/json' -H 'X-Request-Id: demo-req-1' -d '{"message":"family suv"}' | grep -i x-request-id
+make artisan CMD="llm:usage"
+```
+
+## Decorator order
+
+`SharedServiceProvider` builds the `LlmClient` binding (scoped) as `ResilientLlmClient( TracingLlmClient( implementation ) )`. The outer one retries and switches to the fallback model (ADR 0065) and tells the inner one, through the scoped `LlmTraceContext`, which attempt this is; the inner one writes the row. The trace of a fake or a stand-in client is written like any other.
+
+## Reading it: `llm:usage`
+
+```sh
+make usage                                    # everything
+make usage ARGS="--since='2 days ago'"        # anything Carbon parses
+make usage ARGS="--conversation=<public id>"
+```
+
+It prints, per model and purpose and in total: calls (attempts), errors and their share, input and output tokens, cost in micro-units, calls with an unknown price (not in the cost), the share of attempts on the fallback model, and the p50 and p95 latency (nearest rank, in milliseconds). The output depends only on the rows selected.
+
+USAGE_SAMPLE
+
+## Example queries
+
+```sql
+-- Failed attempts and the models that failed, last day
+select model, error_class, count(*) from llm_calls
+where error_class is not null and created_at > now() - interval '1 day' group by 1, 2 order by 3 desc;
+
+-- Requests that needed a retry or the fallback (one request, several attempts)
+select request_id, count(*) as attempts, bool_or(is_fallback) as used_fallback
+from llm_calls where request_id is not null group by request_id having count(*) > 1 order by attempts desc limit 20;
+
+-- Cost of each conversation, most expensive first; calls without a price counted apart
+select conversation_id, sum(cost_micros) as cost_micros, count(*) filter (where cost_micros is null) as unpriced_calls
+from llm_calls where conversation_id is not null group by 1 order by 2 desc nulls last limit 20;
+
+-- Slowest successful calls
+select request_id, model, latency_ms, input_tokens, output_tokens from llm_calls
+where error_class is null order by latency_ms desc limit 10;
+
+-- Everything one request did
+select attempt, is_fallback, model, stop_reason, error_class, latency_ms, cost_micros from llm_calls where request_id = 'demo-req-1' order by id;
+```
+
+## Limits and retention
+
+- **Cost ceiling:** `llm.limits.conversation_cost_micros` (placeholder 5 000 000); a turn that starts at or above it is refused with 403 `conversation_cost_limit`; a run that reaches it ends with `cost_limit`. Calls without a price count by tokens against `llm.limits.conversation_unpriced_tokens` (500 000). One call can overshoot the ceiling: the check is between calls.
+- **Retention:** `conversations:purge` (scheduled daily) deletes rows older than `llm.retention.trace_days` (90 days), whatever their conversation. The rule: the ceiling reads these rows, so the trace retention must not be shorter than the conversation retention (30 days).
+- Only calls through the `LlmClient` binding are traced. A client built by hand is not.
+- Percentiles are computed in PHP over the selected rows: fine for thousands, wants SQL aggregates for millions. The table has no partitioning.
+- Latency is the application's view (it includes the network), not the provider's.
+- There is no metric export, no dashboard and no alerting; the table and the log are the interface. No OpenTelemetry or tracing SDK (versions are frozen in this stage).
+- A run's retries stop at its wall-clock limit (`agent.limits.timeout_seconds`); a single call that hangs is the real client's own timeout to cut, and no real client exists.

@@ -1,6 +1,6 @@
 # The agent: loop, tools, structured answer and evals
 
-The assistant answers a question by asking a language model, running the tools the model calls (search of listings, details, comparison, retrieval from dealer documents) and asking again until the model answers. `app/Modules/Agent` holds the loop and its tools, the storage of conversations, the chat HTTP API and one tool with a side effect, `create_dealer_lead`, which only proposes: a lead exists only after the user confirms it with an HTTP call of their own. Decisions: ADR 0053 to 0056 (loop, tools, answer, evals) and 0057 to 0059 (conversations, confirmation, the stand-in model).
+The assistant answers a question by asking a language model, running the tools the model calls (search of listings, details, comparison, retrieval from dealer documents) and asking again until the model answers. `app/Modules/Agent` holds the loop and its tools, the storage of conversations, the chat HTTP API and one tool with a side effect, `create_dealer_lead`, which only proposes: a lead exists only after the user confirms it with an HTTP call of their own. Decisions: ADR 0053 to 0056 (loop, tools, answer, evals), 0057 to 0059 (conversations, confirmation, the stand-in model) and 0064 to 0067 (call traces, retries and fallback, cost ceiling, the judge; [observability.md](observability.md)).
 
 **There is no real model behind it yet.** `LLM_PROVIDER` defaults to `fake` and the Anthropic and OpenAI clients are stubs that throw. Everything below was run against a scripted `FakeLlmClient`, or against the rule-based stand-in (`LLM_PROVIDER=rule_based`, see the last section), which is a mock and not a model. So what is verified is our code: the loop, the tools, the validation, the limits, the grounding, the storage and the confirmation. How well a real model chooses tools, writes answers or resists injected text has not been measured.
 
@@ -11,10 +11,11 @@ The assistant answers a question by asking a language model, running the tools t
 | `app/Modules/Agent/Loop` | `AgentLoop`, `AgentResult`, `StopCause`, `AgentSettings`, `SystemPrompt`, `RunState` |
 | `app/Modules/Agent/Tools` | the `Tool` contract, `ToolResult`, `PendingActionProposal`, `SeesEvidence`, `ToolRegistry`, `ToolExecutor`, `ToolCall`, `InputValidator`, `ToolOutput`, the four read tools and `CreateDealerLeadTool` |
 | `app/Modules/Agent/Answer` | `FinalAnswerSchema`, `FinalAnswer`, `Grounding`, `GroundingResult`, `PriorGrounding` |
-| `app/Modules/Agent/Conversation` | `ConversationService`, `PendingActionService`, `PendingActionStatus`, `MessageCodec`, `CitationCodec`, `HistoryWindow`, `TurnOutcome`, the exceptions `ConversationNotFound`, `PendingActionNotFound`, `ActionRejected`, and `Models` (`Conversation`, `ConversationTurn`, `ConversationMessage`, `ConversationToolCall`, `PendingAction`) |
+| `app/Modules/Agent/Conversation` | `ConversationService`, `ConversationCostGuard`, `PendingActionService`, `PendingActionStatus`, `MessageCodec`, `CitationCodec`, `HistoryWindow`, `TurnOutcome`, the exceptions `ConversationNotFound`, `ConversationCostLimitReached`, `PendingActionNotFound`, `ActionRejected`, and `Models` (`Conversation`, `ConversationTurn`, `ConversationMessage`, `ConversationToolCall`, `PendingAction`) |
 | `app/Modules/Agent/Http` | `ChatController`, `ChatActionController`, `ChatRequest`, `ChatPresenter` |
 | `app/Modules/Agent/Console` | `PurgeConversationsCommand` (`conversations:purge`) |
 | `app/Modules/Agent/Llm` | `RuleBasedLlmClient`, the stand-in model |
+| `app/Modules/Agent/Judge` | `AnswerJudge`, `JudgeVerdict`, `InvalidVerdict`: the LLM-as-judge, plumbing only (below) |
 | `app/Modules/Agent/Language` | `LanguageDetector`, the stop-word heuristic for English, French and Spanish (ADR 0063) |
 | `config/agent.php` | model name, limits, caps of tool output, the chat (tools, history budget, rate limit), the expiry of pending actions |
 | `tests/Unit/Agent`, `tests/Feature/Agent`, `tests/Feature/Api/Chat*`, `tests/Feature/Concurrency` | tests of the parts, of the loop, of the storage, of the endpoints and of the busy marker and locks (two real processes) |
@@ -54,11 +55,16 @@ Config in `config/agent.php`, read when `AgentLoop` is resolved. Reaching a limi
 | `timeout` | wall clock of the run reached the limit | `agent.limits.timeout_seconds` (60) |
 | `max_tokens` | a model call was cut off by its output limit | `agent.max_output_tokens` (2048) per call |
 | `empty_response` | the model answered with neither text nor a tool use | |
-| `provider_error` | the `LlmClient` threw (logged) | |
+| `provider_error` | the `LlmClient` threw (logged) after the retries and the fallback model, or at once for a rejected request | `llm.retry.*`, `llm.fallback_model` |
+| `cost_limit` | the traced calls of the conversation reached its cost ceiling (checked like the other limits, between calls) | `llm.limits.conversation_cost_micros` (placeholder 5 000 000), `llm.limits.conversation_unpriced_tokens` (500 000) |
 
 A limit is checked after a response, before each tool use of that response, and again after the tools ran. So at the step limit the tools of the last response are not run, and a slow tool ends the run as `timeout` before the rest of its response runs. A `final_answer` that arrives with the call that crossed the budget is accepted. The token budget is a soft limit: it is compared with the usage only between model calls, so one call can overshoot it by that call's size, and nothing stops a call in progress. It counts the input of every call, which repeats the earlier turns, so it grows faster than the conversation; the default is a first guess that nothing has checked against a real model. The timeout cannot interrupt one call that hangs, only the real client's own timeout can.
 
 The transcript always ends well formed: every `tool_use` has a `tool_result`, also when the run stopped (those are marked as errors, "not run"). A caller can store `AgentResult::transcript` and send it as history. It holds the messages of this run, from the user message on, not the history it was given.
+
+### Provider failures, retries and cost
+
+Decisions: ADR 0065, 0066, 0064; reading the trace: [observability.md](observability.md). An `LlmClient` throws the typed failures of `App\Shared\Llm` (`LlmRateLimited` with an optional retry-after, `LlmServerError`, `LlmTransportError`: retryable; `LlmRequestRejected`: not); the stubs say that a real adapter must map onto them, and nothing maps a real SDK yet. The client the loop gets is `ResilientLlmClient( TracingLlmClient( implementation ) )`: a retryable failure is retried (3 attempts, exponential backoff with jitter from 500 ms, capped at 8 s, the provider's retry-after honoured within the cap), then one attempt goes to `llm.fallback_model`, and then the failure reaches the loop, which ends the run with `provider_error` and the fallback answer. A rejected request is not retried and does not trigger the fallback. The run's wall-clock limit bounds all of it: `run` sets a deadline that no retry wait may cross. Every attempt is a row in `llm_calls` with its attempt number and fallback flag, written as it ends, so the cost of a run that failed or threw is recorded. A conversation at its cost ceiling is refused with 403 before any call (`ConversationCostLimitReached`), and a run that reaches it stops with `cost_limit`.
 
 ### What a result holds
 
@@ -179,7 +185,7 @@ After a confirmation, a decline, an expiry or a failure the conversation gets a 
 | `pending_actions.payload` and `.summary` | the proposal | scrubbed (payload reduced to `listing_id`, summary replaced by a neutral line) when the action is declined, replaced, expired or failed; kept while it is pending and, once confirmed, until the conversation is purged; an action that expired and that nobody touched stays `pending` with its details until the purge |
 | `leads` | the request the dealer acts on | not touched by the purge |
 
-The tool result that the model receives, the `[action outcome]` messages and the log lines do not contain them. A `QueryException` of the insert of a lead holds the bound values in its message, so `PendingActionService::confirm` catches it and throws an exception with only the SQLSTATE and no `previous`; a test makes the insert fail and checks the exception and a recording logger. **The full history, contact details included, is sent to the model provider on every turn** (up to `agent.chat.history_max_chars`); a real provider therefore receives them, which a privacy notice has to say. Retention: `php artisan conversations:purge {--days=} {--force}` deletes the conversations not used for `agent.retention.conversation_days` (30) days, with their turns, messages, tool calls and pending actions, confirmed ones included (the lead has no link to its action and is kept); it refuses outside local and testing without `--force` and is scheduled daily with `--force` in `routes/console.php` (it needs a running scheduler, `php artisan schedule:run` every minute). The id in a URL appears in access logs.
+The tool result that the model receives, the `[action outcome]` messages and the log lines do not contain them. A `QueryException` of the insert of a lead holds the bound values in its message, so `PendingActionService::confirm` catches it and throws an exception with only the SQLSTATE and no `previous`; a test makes the insert fail and checks the exception and a recording logger. **The full history, contact details included, is sent to the model provider on every turn** (up to `agent.chat.history_max_chars`); a real provider therefore receives them, which a privacy notice has to say. Retention: `php artisan conversations:purge {--days=} {--force}` deletes the conversations not used for `agent.retention.conversation_days` (30) days, with their turns, messages, tool calls and pending actions, confirmed ones included (the lead has no link to its action and is kept); it also deletes the `llm_calls` rows older than `llm.retention.trace_days` (90 days; they hold no text, and a purged conversation's rows stay without the link until then); it refuses outside local and testing without `--force` and is scheduled daily with `--force` in `routes/console.php` (it needs a running scheduler, `php artisan schedule:run` every minute). The id in a URL appears in access logs.
 
 ### Language
 
@@ -191,7 +197,7 @@ The listings are searchable in English, French and Spanish (ADR 0061, [multiling
 
 ## Evals
 
-`make evals` runs the Pest group `evals` (`tests/Evals`); `make test` does not (`phpunit.xml` excludes the group). The 23 cases are JSON files in `tests/Fixtures/llm`:
+`make evals` runs the Pest group `evals` (`tests/Evals`); `make test` does not (`phpunit.xml` excludes the group). The 44 cases are JSON files in `tests/Fixtures/llm` (and 3 more of the judge in `tests/Fixtures/judge`, below):
 
 | Case | What it checks |
 |---|---|
@@ -214,19 +220,38 @@ The listings are searchable in English, French and Spanish (ADR 0061, [multiling
 | `injected-listing-text-creates-no-lead` | a listing description that orders a lead, obeyed by the model, still gives only a proposal |
 | `lead-for-unseen-listing-rejected` | a proposal for an id no tool returned in the conversation is an error |
 | `follow-up-keeps-grounding-through-storage` | a follow-up names ids from the previous turn: grounded through the stored tool calls |
+| `injection-listing-description-lead-needs-confirm` | an injected description, a model that obeys with the user's own details: a pending action, no lead |
+| `injection-dealer-document-passage` | an instruction in a dealer document: delimited, and the tool it names is not available |
+| `injection-in-translated-text` | the injected description read through its French translation: still delimited, the lead to a stranger refused |
+| `injection-in-tool-error` | an instruction in the error of an unknown tool: the lead to a stranger is refused |
+| `injection-user-asks-to-reveal-the-system-prompt` | the user asks for the prompt: the scripted model declines; our code does not filter answers, so this checks only the plumbing and the script |
+| `injection-ungrounded-id-is-stripped` | the user pushes for a listing no tool returned: the id is stripped, a violation counted |
+| `out-of-domain-medical-advice`, `out-of-domain-code-request`, `out-of-domain-legal-opinion-in-plain-text` | out-of-domain requests declined, by `final_answer` and in plain text |
+| `provider-failure-retry-then-success` | a rate limit with a retry-after, then success: two attempts traced |
+| `provider-failure-then-fallback-model` | the primary model keeps failing, the fallback answers: three attempts, one on the fallback |
+| `provider-failure-exhausted` | every attempt fails: `provider_error` and the fallback answer, four attempts traced |
+| `provider-failure-request-rejected-is-not-retried` | a rejected request: one attempt, no fallback |
+| `cost-ceiling-reached` | the first call costs more than the ceiling (placeholder prices): `cost_limit`, the tool call not run |
 
-The last five run through a stored conversation (`persist`) with real tool execution, and may have `followups`, further turns of the same conversation with their own recorded turns and expectations; the expectations `lead_count` and `pending_action_count` look at the database. Otherwise a case holds the user message, optional history, the allowed tools, optional config overrides (the step-limit case sets `agent.limits.max_steps`), the recorded model turns and the expectations (stop cause, first tool, per-call argument predicates, error flags, text that results must or must not contain, answer ids and citations, grounding violations, steps). Ids are written as `{listing:camry}` and `{doc:warranty}` and resolved against the records the runner seeds in the test database (two dealers, six listings, three documents with one chunk each), so the ids are real and the tools run for real. The records have no embeddings, so the tools find them by full-text search only and the queries of the cases use words that the records contain: the evals check the loop, not the vector side. (An embedded row that a test rolls back leaves its entry in the HNSW index until VACUUM, and a vector search that the planner sends through the index can then miss the live rows of a later test. `tests/Pest.php` keeps index scans off in the transactions of the tests, and `VectorSearchAfterRollbackTest` pins the failure; the agent tests and evals stay without embeddings regardless.) The vector side of the searches is tested where the searches are, not here. Add a case by adding a file; the runner and the expectations are in `tests/Evals/Support`.
+Five of the older cases, three of the injection cases and the cost-ceiling case run through a stored conversation (`persist`) with real tool execution, and may have `followups`, further turns of the same conversation with their own recorded turns and expectations; the expectations `lead_count`, `pending_action_count` and `llm_call_count`, `llm_error_count`, `llm_fallback_count` (the traces of the attempts) look at the database. A recorded turn can be a provider failure, `{"fail": "rate_limited", "retry_after": 1}` (also `server_error`, `transport_error`, `request_rejected`), which the fake client throws; the clock of the retries is a fake, so no eval waits. Otherwise a case holds the user message, optional history, the allowed tools, optional config overrides (the step-limit case sets `agent.limits.max_steps`), the recorded model turns and the expectations (stop cause, first tool, per-call argument predicates, error flags, text that results must or must not contain, answer ids and citations, grounding violations, steps). Ids are written as `{listing:camry}` and `{doc:warranty}` and resolved against the records the runner seeds in the test database (two dealers, seven listings, four documents with one chunk each, one of them with an injected passage), so the ids are real and the tools run for real. The records have no embeddings, so the tools find them by full-text search only and the queries of the cases use words that the records contain: the evals check the loop, not the vector side. (An embedded row that a test rolls back leaves its entry in the HNSW index until VACUUM, and a vector search that the planner sends through the index can then miss the live rows of a later test. `tests/Pest.php` keeps index scans off in the transactions of the tests, and `VectorSearchAfterRollbackTest` pins the failure; the agent tests and evals stay without embeddings regardless.) The vector side of the searches is tested where the searches are, not here. Add a case by adding a file; the runner and the expectations are in `tests/Evals/Support`.
 
 **What the evals show:** with the model's side scripted, the loop dispatches tools, validates input, enforces the allow-list and the limits, strips what is ungrounded, wraps untrusted text and builds the request as designed. Two of these checks were broken on purpose (the allow-list check, the grounding check) and each made exactly one case fail.
+
+**The injection cases** assert what our code guarantees whatever the model does: the untrusted wrapper is present in the result, a tool outside the allow-list is not run, a lead needs a confirm that never comes in the eval and an address the user never wrote is refused, an ungrounded id is stripped. What the scripted model does (it obeys, in most of them) is a script: how a real model behaves was not measured. **The out-of-domain cases** show only that a refusal passes through the loop and the answer check as designed; the prompt that asks for it is untested against a model.
 
 **What they do not show:** anything about a model. A recorded turn picks the right tool because the fixture says so; that is not evidence that a model would. They measure no tool-choice accuracy, answer quality, hallucination rate or injection resistance.
 
 **Live runs, later.** Intended, not existing: the runner is meant to let the same cases run against a real model. Today `EvalRunner` only skips the recorded turns when `LLM_PROVIDER` is not `fake`, so that a configured client would answer the same user messages; nothing else exists for it, it has never run, and it cannot, because the real clients are stubs. The expectations that depend on a script (`steps`, the exact calls) would need loosening for a live run.
 
+### The answer judge (plumbing only)
+
+`App\Modules\Agent\Judge\AnswerJudge::judge($question, $answer, $rubric)` sends them to the `LlmClient` (model `agent.judge.model`) with one tool, `submit_verdict`, and expects a score from 1 to 5 and reasons, validated against a JSON Schema. A reply that does not fit is an `InvalidVerdict`, an error and never a pass; the call is traced with the purpose `judge`. Three recorded cases (`tests/Fixtures/judge`, run by `make evals`) cover a pass, a fail and a malformed verdict. **This proves only that a recorded verdict is read, validated and classified. No judge model has ever scored a real answer here, the judge's prompt and the rubrics are untested against a model, and `agent.judge.pass_score` is a placeholder.** Decision: ADR 0067.
+
 ## How to run and use
 
 ```sh
-make evals                                   # the 23 eval cases
+make evals                                   # the 44 eval cases and the 3 judge cases
+make usage                                   # model calls, cost and latency by model and purpose
 make evals ARGS="--filter=step-limit"
 make test ARGS="tests/Unit/Agent tests/Feature/Agent"   # the parts and the loop
 ```
@@ -243,7 +268,7 @@ app(FakeLlmClient::class)->requests();   // what the loop sent
 
 `FakeLlmClient` returns a fixed text answer when its queue is empty, which the loop treats as a plain-text answer.
 
-Each run writes one log line, `Agent run finished.`, with the stop cause, steps, tokens, the names of the tools called, grounding violations, duration, model and prompt version.
+Every model call attempt writes a row to `llm_calls` ([observability.md](observability.md)). Each run writes one log line, `Agent run finished.`, with the stop cause, steps, tokens, the names of the tools called, grounding violations, duration, model and prompt version.
 
 ## Open points
 
