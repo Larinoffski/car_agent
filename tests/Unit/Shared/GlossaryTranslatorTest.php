@@ -103,3 +103,19 @@ it('loads the committed glossaries', function () {
     expect($translator->translate(['heated seats'], Language::En, Language::Es))->toBe(['asientos calefactados'])
         ->and($translator->translate(['heated seats'], Language::En, Language::Fr))->toBe(['sièges chauffants']);
 });
+
+it('refuses a glossary key that is not in the normalised form, or is duplicated once normalised', function (array $entries) {
+    $path = tempnam(sys_get_temp_dir(), 'glossary');
+    file_put_contents($path, json_encode(['entries' => $entries]));
+
+    try {
+        GlossaryTranslator::fromFiles(['fr' => $path]);
+    } finally {
+        unlink($path);
+    }
+})->with([
+    'uppercase' => [['Heated seats' => 'sièges chauffants']],
+    'a duplicate once normalised' => [['heated seats' => 'a', 'Heated Seats' => 'b']],
+    'double space' => [['heated  seats' => 'sièges chauffants']],
+    'trailing space' => [['seats ' => 'sièges']],
+])->throws(InvalidArgumentException::class, 'not normalised');
