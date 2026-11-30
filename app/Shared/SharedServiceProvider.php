@@ -3,6 +3,7 @@
 namespace App\Shared;
 
 use App\Modules\Agent\Llm\RuleBasedLlmClient;
+use App\Shared\Console\ReadinessCommand;
 use App\Shared\Embedding\Embedder;
 use App\Shared\Embedding\FakeEmbedder;
 use App\Shared\Embedding\OpenAiEmbedder;
@@ -126,7 +127,7 @@ class SharedServiceProvider extends ServiceProvider
 
     public function boot(): void
     {
-        $this->commands([LlmUsageCommand::class, OutboxRelayCommand::class, RetryFailedOutboxCommand::class, DeclareTopologyCommand::class, ReplayDlqCommand::class, PruneEventsCommand::class]);
+        $this->commands([ReadinessCommand::class, LlmUsageCommand::class, OutboxRelayCommand::class, RetryFailedOutboxCommand::class, DeclareTopologyCommand::class, ReplayDlqCommand::class, PruneEventsCommand::class]);
 
         $this->callAfterResolving(EngineManager::class, function (EngineManager $manager): void {
             $manager->extend('elasticsearch', fn (): ElasticsearchScoutEngine => new ElasticsearchScoutEngine);
