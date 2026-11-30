@@ -1,5 +1,6 @@
 <?php
 
+use App\Modules\Agent\Conversation\ConversationCostLimitReached;
 use App\Shared\Http\AssignRequestId;
 use Illuminate\Foundation\Application;
 use Illuminate\Foundation\Configuration\Exceptions;
@@ -28,6 +29,9 @@ return Application::configure(basePath: dirname(__DIR__))
         $middleware->prepend(AssignRequestId::class);
     })
     ->withExceptions(function (Exceptions $exceptions): void {
+        // An expected 403 (ADR 0066), not a fault of the application: it is answered and not written to the log as an error.
+        $exceptions->dontReport(ConversationCostLimitReached::class);
+
         // Every /api response and every /graphql response is JSON, errors included, whatever the Accept header says (ADR 0038).
         $exceptions->shouldRenderJsonWhen(
             fn (Request $request, Throwable $e): bool => $request->is('api/*', 'graphql') || $request->expectsJson(),
