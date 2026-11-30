@@ -60,9 +60,11 @@ make retrieval-eval                                   # three modes, with latenc
 make retrieval-eval ARGS="--no-latency"               # metrics only: identical on every run for the same database
 make retrieval-eval ARGS="--modes=hybrid --parser=or --rrf-k=20 --candidates=50"   # one run with other settings
 make retrieval-eval ARGS="--file=path/to/other.json"
+make retrieval-eval ARGS="--lang=fr"                 # French queries on the French index and on the English index (also: --lang=es)
+make retrieval-eval ARGS="--lang=all"                # English, French and Spanish, each with its cross-language baseline
 ```
 
-`--parser`, `--rrf-k` and `--candidates` override `search.fulltext.parser`, `search.hybrid.rrf_k` and `search.hybrid.candidates` for one run. The stack must be up, with `make seed` (seed 1, 20000 listings) and `make embed ARGS="--sync"` done: the rules assume that data. Two consecutive `--no-latency` runs on the same database printed identical output (checked by `diff`); a rebuilt HNSW index changes the vector and hybrid numbers (see below).
+`--lang=fr` or `es` needs `make translate ARGS="--language=fr --sync"` (or `es`) done, and uses `golden-queries-fr.json` or `golden-queries-es.json`; see "French and Spanish" below. `--parser`, `--rrf-k` and `--candidates` override `search.fulltext.parser`, `search.hybrid.rrf_k` and `search.hybrid.candidates` for one run. The stack must be up, with `make seed` (seed 1, 20000 listings) and `make embed ARGS="--sync"` done: the rules assume that data. Two consecutive `--no-latency` runs on the same database printed identical output (checked by `diff`); a rebuilt HNSW index changes the vector and hybrid numbers (see below).
 
 ## Index build variance
 
@@ -166,6 +168,119 @@ What they do not show:
 - No statistical significance. One query is worth 0.02 of a mean over all 47, and 0.08 to 0.1 of a class mean. Differences below about 0.02 overall are not distinguishable; the parser, `k` and N choices rest on that and on convention, except the clear effects (small `k` is worse, shallow candidate lists are worse). On top of that comes the HNSW build variance above.
 - The attribute columns (body type, transmission, fuel type) are not in the `tsvector`, so a full-text query can only find them through the words the description happens to contain; this is a design choice, not a measurement.
 - Latency is one machine, one client, after a warm-up call.
+
+## French and Spanish
+
+Listings are translated into French and Spanish at write time and searched in the language of the query (ADR 0061, [multilingual.md](multilingual.md)). This section measures that with the same code, metrics and relevance labels. `make retrieval-eval ARGS="--lang=all"` printed the tables below in one run (the latency column is that run's; everything else repeats on this database).
+
+**What was measured.** A French golden set (`resources/retrieval/golden-queries-fr.json`) and a Spanish one (`golden-queries-es.json`), 42 queries each, in the four classes: 8 `keyword`, 13 `attribute_feature`, 11 `paraphrase`, 10 `filtered`. They are the same queries as 42 of the 47 English ones (the same ids) with the query text written in the language; the **relevance rules and filters are copied from the English set** (rules over listing attributes and over phrases in the original English descriptions), so relevance does not depend on the language of the query, and a test checks that the rules of every French and Spanish query equal the English ones. Relevant-set sizes are therefore the same as in the English table (the same as for the English set: keyword 21 / 242 / 1789, attribute_feature 5 / 43 / 108, paraphrase 264 / 1285 / 2235, filtered 23 / 164 / 917 of 17929 active listings). The index: 20000 translations per language (every listing), all embedded, built by `make translate`; the HNSW index of the translations was filled by those inserts (not rebuilt), so, as in "Index build variance", the vector and hybrid numbers depend on that build. **The cross-language baseline** runs the same French (or Spanish) queries against the **English** index.
+
+Same data and settings as above (`websearch`, k = 60, N = 100, `hnsw.ef_search` 40, `relaxed_order`), embedder `fake`, translator the glossary mock, one run, Docker Desktop on macOS, 2026-11-29. The English table of the same run is identical to the committed one in "Results with the chosen settings" (every metric of the 15 rows), which is the check that nothing changed for `lang=en`.
+
+### French queries, French index
+
+| mode | query class | queries | empty results | recall@10 | MRR@10 | nDCG@10 | median ms |
+|---|---|---|---|---|---|---|---|
+| fulltext | keyword | 8 | 0 | 1.000 | 1.000 | 1.000 | 2.01 |
+| fulltext | attribute_feature | 13 | 0 | 0.885 | 0.923 | 0.889 | 1.91 |
+| fulltext | paraphrase | 11 | 11 | 0.000 | 0.000 | 0.000 | 0.37 |
+| fulltext | filtered | 10 | 0 | 1.000 | 1.000 | 1.000 | 3.66 |
+| fulltext | all | 42 | 11 | 0.702 | 0.714 | 0.704 | 1.91 |
+| vector | keyword | 8 | 0 | 0.900 | 1.000 | 0.913 | 2.49 |
+| vector | attribute_feature | 13 | 0 | 0.362 | 0.608 | 0.405 | 2.55 |
+| vector | paraphrase | 11 | 0 | 0.082 | 0.121 | 0.083 | 2.67 |
+| vector | filtered | 10 | 0 | 0.970 | 1.000 | 0.978 | 3.55 |
+| vector | all | 42 | 0 | 0.536 | 0.648 | 0.554 | 2.63 |
+| hybrid | keyword | 8 | 0 | 1.000 | 1.000 | 1.000 | 4.29 |
+| hybrid | attribute_feature | 13 | 0 | 0.792 | 0.923 | 0.814 | 4.37 |
+| hybrid | paraphrase | 11 | 0 | 0.082 | 0.121 | 0.084 | 5.74 |
+| hybrid | filtered | 10 | 0 | 1.000 | 1.000 | 1.000 | 18.73 |
+| hybrid | all | 42 | 0 | 0.695 | 0.746 | 0.703 | 4.74 |
+
+### French queries, English index (cross-language baseline)
+
+| mode | query class | queries | empty results | recall@10 | MRR@10 | nDCG@10 | median ms |
+|---|---|---|---|---|---|---|---|
+| fulltext | keyword | 8 | 2 | 0.750 | 0.750 | 0.750 | 1.27 |
+| fulltext | attribute_feature | 13 | 13 | 0.000 | 0.000 | 0.000 | 0.27 |
+| fulltext | paraphrase | 11 | 11 | 0.000 | 0.000 | 0.000 | 0.27 |
+| fulltext | filtered | 10 | 10 | 0.000 | 0.000 | 0.000 | 0.26 |
+| fulltext | all | 42 | 36 | 0.143 | 0.143 | 0.143 | 0.27 |
+| vector | keyword | 8 | 0 | 0.650 | 0.792 | 0.665 | 1.87 |
+| vector | attribute_feature | 13 | 0 | 0.008 | 0.038 | 0.011 | 1.88 |
+| vector | paraphrase | 11 | 0 | 0.009 | 0.018 | 0.008 | 1.88 |
+| vector | filtered | 10 | 0 | 0.200 | 0.182 | 0.177 | 3.55 |
+| vector | all | 42 | 0 | 0.176 | 0.211 | 0.174 | 1.93 |
+| hybrid | keyword | 8 | 0 | 0.763 | 0.792 | 0.764 | 2.61 |
+| hybrid | attribute_feature | 13 | 0 | 0.008 | 0.038 | 0.011 | 2.59 |
+| hybrid | paraphrase | 11 | 0 | 0.009 | 0.018 | 0.008 | 3.02 |
+| hybrid | filtered | 10 | 0 | 0.160 | 0.175 | 0.154 | 10.79 |
+| hybrid | all | 42 | 0 | 0.188 | 0.209 | 0.187 | 2.99 |
+
+### Spanish queries, Spanish index
+
+| mode | query class | queries | empty results | recall@10 | MRR@10 | nDCG@10 | median ms |
+|---|---|---|---|---|---|---|---|
+| fulltext | keyword | 8 | 0 | 1.000 | 1.000 | 1.000 | 2.11 |
+| fulltext | attribute_feature | 13 | 0 | 0.885 | 0.923 | 0.890 | 2.01 |
+| fulltext | paraphrase | 11 | 11 | 0.000 | 0.000 | 0.000 | 0.37 |
+| fulltext | filtered | 10 | 0 | 1.000 | 1.000 | 1.000 | 3.61 |
+| fulltext | all | 42 | 11 | 0.702 | 0.714 | 0.704 | 1.97 |
+| vector | keyword | 8 | 0 | 0.825 | 1.000 | 0.850 | 2.52 |
+| vector | attribute_feature | 13 | 0 | 0.354 | 0.506 | 0.369 | 2.57 |
+| vector | paraphrase | 11 | 0 | 0.018 | 0.024 | 0.013 | 3.20 |
+| vector | filtered | 10 | 0 | 0.950 | 1.000 | 0.965 | 3.10 |
+| vector | all | 42 | 0 | 0.498 | 0.592 | 0.509 | 2.60 |
+| hybrid | keyword | 8 | 0 | 1.000 | 1.000 | 1.000 | 4.34 |
+| hybrid | attribute_feature | 13 | 0 | 0.708 | 0.885 | 0.740 | 4.09 |
+| hybrid | paraphrase | 11 | 0 | 0.018 | 0.023 | 0.013 | 3.94 |
+| hybrid | filtered | 10 | 0 | 1.000 | 1.000 | 1.000 | 16.55 |
+| hybrid | all | 42 | 0 | 0.652 | 0.708 | 0.661 | 4.27 |
+
+### Spanish queries, English index (cross-language baseline)
+
+| mode | query class | queries | empty results | recall@10 | MRR@10 | nDCG@10 | median ms |
+|---|---|---|---|---|---|---|---|
+| fulltext | keyword | 8 | 3 | 0.625 | 0.625 | 0.625 | 0.77 |
+| fulltext | attribute_feature | 13 | 13 | 0.000 | 0.000 | 0.000 | 0.10 |
+| fulltext | paraphrase | 11 | 11 | 0.000 | 0.000 | 0.000 | 0.10 |
+| fulltext | filtered | 10 | 10 | 0.000 | 0.000 | 0.000 | 0.09 |
+| fulltext | all | 42 | 37 | 0.119 | 0.119 | 0.119 | 0.10 |
+| vector | keyword | 8 | 0 | 0.537 | 0.667 | 0.552 | 1.14 |
+| vector | attribute_feature | 13 | 0 | 0.000 | 0.000 | 0.000 | 1.19 |
+| vector | paraphrase | 11 | 0 | 0.018 | 0.057 | 0.019 | 1.16 |
+| vector | filtered | 10 | 0 | 0.040 | 0.167 | 0.049 | 2.22 |
+| vector | all | 42 | 0 | 0.117 | 0.182 | 0.122 | 1.21 |
+| hybrid | keyword | 8 | 0 | 0.650 | 0.667 | 0.651 | 1.88 |
+| hybrid | attribute_feature | 13 | 0 | 0.000 | 0.000 | 0.000 | 1.84 |
+| hybrid | paraphrase | 11 | 0 | 0.018 | 0.057 | 0.019 | 2.15 |
+| hybrid | filtered | 10 | 0 | 0.080 | 0.160 | 0.073 | 10.88 |
+| hybrid | all | 42 | 0 | 0.148 | 0.180 | 0.146 | 2.03 |
+
+### Reading the French and Spanish numbers
+
+What they show:
+
+- **The pipeline works.** With the glossary translations in the index, French and Spanish queries find the English listings: hybrid recall@10 is 0.695 (French) and 0.652 (Spanish) over all 42 queries, against 0.706 for the English set of 47. Filters, the active-only rule and the three modes behave as in English (the queries of the `filtered` class return 1.000 in full-text and hybrid mode in both languages).
+- **Without the translations it does not.** Run against the English index, the same queries score 0.188 (French) and 0.148 (Spanish) in hybrid mode. That is almost all the `keyword` class (0.763 and 0.650): makes and models are names and are the same in every language. The classes that need words are at or near zero: `attribute_feature` 0.000 to 0.008 and `paraphrase` 0.000 to 0.018 in every mode, and `filtered` 0.000 in full-text (the English text has no French or Spanish stem, so nothing matches; 10 of 10 empty) and 0.04 to 0.20 in vector and hybrid mode, where the filter alone restricts the candidates (a make or a body type leaves hundreds of listings, so a few of the ten are relevant by chance). This is the comparison the stage asked for: the translation is what makes the difference, not the embedder.
+- **Paraphrase fails in both languages and every mode**, as in English (full-text 0.000 with every query empty; vector and hybrid 0.082 and 0.018, against about 0.07 for a ranking with no information, taking the median relevant set of 1285 of 17929). By construction the paraphrase queries share no stemmed word with the translated text of the listings they call relevant (a test proves it per language, as for English), so a lexical embedder cannot connect them. The French vector figure (0.082) is above the no-information level by one query's worth; with 11 queries nothing can be concluded from it.
+- Where the labels are not the query's own words (`attribute_feature`), full-text is the best mode in both languages (0.885 recall, MRR 0.923) and hybrid is behind it (0.792 French, 0.708 Spanish), as it is in English (0.862 against 0.831).
+
+What they do not show:
+
+- **Nothing about translation quality.** The translator is a glossary mock and its output is not fluent French or Spanish. The queries were written by the author of the glossary from the same phrases (an `attribute_feature` or `filtered` query is mostly a phrase of the glossary, so it matches the translated text verbatim): this favours the French and Spanish numbers. A real translator would produce wording that the queries do not repeat. The English queries were not written from the descriptions in this way, which makes the English and French or Spanish numbers not comparable query by query.
+- **Nothing about semantic cross-language search.** The embedder is lexical (feature hashing of words): there is no shared space between English and French, which is why the baseline is near zero. A multilingual embedder would score differently; it is the production alternative of ADR 0061.
+- Not significant: 42 queries, one query is 0.02 to 0.1 of a class mean; and the index build variance applies to the vector and hybrid rows.
+- Latency: one machine, one client. The French and Spanish searches join `listings` for the filters and the active rule and are about twice the English latency (hybrid, all queries: 4.74 ms and 4.27 ms against 2.29 ms; the filtered class 18.73 and 16.55 ms against 11.96 ms).
+
+Where French or Spanish is worse than English, and why (**hypotheses, not tested**):
+
+- **Vector mode, `attribute_feature`: 0.362 (French) and 0.354 (Spanish) against 0.523 (English).** The largest gap. Possible reasons: the text that is embedded for a translation does not contain the body type, transmission and fuel words that the English text has (they are columns, not part of the translation), and the attribute queries lean on those (SUV, hybrid, manual); the translated text has more function words (`de`, `la`, `le`, `un`, `y`, `con`), which the hashing embedder counts like any word, so the vectors of all listings look more alike; and the glossary translates feature phrases into longer multi-word phrases whose words are shared across features.
+- **Hybrid `attribute_feature`: 0.792 and 0.708 against 0.831.** Follows from the vector list above fused with a full-text list that is as good as the English one. Spanish is lower than French for both vector and hybrid (0.354 against 0.362 and 0.708 against 0.792); with 13 queries the difference between the two languages is not established, and the reason (the Spanish stemmer, the shared glossary words, the HNSW build) is unknown.
+- **`keyword` in vector mode: 0.900 and 0.825 against 0.915.** A different set of 8 queries (names, so mostly the same words in every language); a difference of one or two queries, not a finding.
+- **Better than English: `filtered` (1.000 against 0.900 in full-text, 0.970 and 0.950 against 0.810 in vector mode).** Probably an artefact: those queries are verbatim glossary phrases (see above), while one English `filtered` query returned nothing in full-text mode (which one was not checked).
+
+These numbers should be replaced, not extended, when a real translator or embedder is plugged in.
 
 ## Re-running on another embedder
 

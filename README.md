@@ -84,6 +84,20 @@ make retrieval-eval                                                             
 
 `hybrid` is computed in PostgreSQL and needs `VECTOR_STORE=pgvector`: under another vector store the default mode answers 500 (JSON, with a message naming the store) instead of degrading, so such a deployment must ask for `mode=fulltext` or `mode=vector` explicitly. The embedder is the fake, lexical one, so the metrics compare configurations on synthetic data and say nothing about semantic quality: read the tables and their limits in [docs/retrieval-eval.md](docs/retrieval-eval.md).
 
+### English, French and Spanish
+
+Listings are written in English and can be searched in French and Spanish: `make translate ARGS="--language=fr --sync"` (and `--language=es`) translates the title and description of every listing at write time, embeds the translations and stores them in `listing_translations`; `lang=fr` or `lang=es` on the search searches them, `lang=en` (default) the listings as before. The response says which language was searched (`meta.lang`) and a hit carries the translation next to the English original. **The translator is a glossary mock, not machine translation: its French and Spanish are not fluent** (ADR 0062); it is there so that the pipeline can run and be measured offline. A listing without a translation is not found by a French or Spanish search, and dealer documents stay English-only.
+
+```sh
+make artisan CMD="migrate"
+make translate ARGS="--language=fr --sync"       # 20000 listings in about 40 s; a second run changes nothing
+make translate ARGS="--language=es --sync"
+curl -G 'http://127.0.0.1:8080/api/v1/listings/search' --data-urlencode 'q=SUV avec sièges chauffants et une caméra de recul' --data-urlencode 'lang=fr' --data-urlencode 'limit=3'
+make retrieval-eval ARGS="--lang=all"             # English, French and Spanish, with the cross-language baseline
+```
+
+The agent searches in the language of the user and writes its fallback answer in English, French or Spanish, chosen by a small stop-word heuristic. How it works, the limits and the numbers: [docs/multilingual.md](docs/multilingual.md), [docs/retrieval-eval.md](docs/retrieval-eval.md).
+
 ### GraphQL
 
 The same search is offered over GraphQL at `POST /graphql` (ADR 0060), so a client chooses the fields and the depth. The schema is `graphql/schema.graphql`; it is not part of the OpenAPI contract. The rules, the scores and the rate limit are those of `GET /api/v1/listings/search`.
