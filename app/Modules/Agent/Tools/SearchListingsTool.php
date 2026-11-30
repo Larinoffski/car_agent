@@ -2,16 +2,19 @@
 
 namespace App\Modules\Agent\Tools;
 
+use App\Modules\Agent\Language\LanguageDetector;
 use App\Modules\Listings\Enums\BodyType;
 use App\Modules\Listings\Enums\FuelType;
 use App\Modules\Listings\Enums\SearchMode;
 use App\Modules\Listings\Enums\Transmission;
 use App\Modules\Listings\Search\ListingSearch;
 use App\Modules\Listings\Search\ListingSearchHit;
+use App\Shared\Translation\Language;
 
 /**
  * Hybrid search over the active listings (ListingSearch), as compact summaries: enough to choose from, not the
- * description. `get_listing` has the rest.
+ * description. `get_listing` has the rest. The search is in the language of the query: the model may set `language`,
+ * otherwise it is detected from the query it wrote (a heuristic, see LanguageDetector) and the result says which was used.
  */
 final readonly class SearchListingsTool implements Tool
 {
@@ -31,6 +34,8 @@ final readonly class SearchListingsTool implements Tool
         return 'Search the active car listings with a free-text query, optionally narrowed by make, model, body type, '
             .'transmission or fuel type. Returns up to '.self::MAX_LIMIT.' summaries (id, title, year, price in cents, '
             .'mileage, body type, transmission, fuel type, dealer, score). The score is comparable only within one result. '
+            .'The query is searched in its own language (en, fr or es; the listings are translated, the translation is not fluent): '
+            .'write the query in the language of the user and set `language` when it is not English. '
             .'An empty list means nothing matched; try a broader query or fewer filters.';
     }
 
@@ -45,6 +50,7 @@ final readonly class SearchListingsTool implements Tool
                 'body_type' => ['type' => 'string', 'enum' => array_column(BodyType::cases(), 'value')],
                 'transmission' => ['type' => 'string', 'enum' => array_column(Transmission::cases(), 'value')],
                 'fuel_type' => ['type' => 'string', 'enum' => array_column(FuelType::cases(), 'value')],
+                'language' => ['type' => 'string', 'enum' => array_column(Language::cases(), 'value'), 'description' => 'Language of the query. Default: detected from the query.'],
                 'limit' => ['type' => 'integer', 'minimum' => 1, 'maximum' => self::MAX_LIMIT, 'description' => 'How many listings to return, default '.self::DEFAULT_LIMIT.'.'],
             ],
             'required' => ['query'],
@@ -57,10 +63,13 @@ final readonly class SearchListingsTool implements Tool
         $filters = array_intersect_key($input, array_flip(['make', 'model', 'body_type', 'transmission', 'fuel_type']));
         $limit = is_int($input['limit'] ?? null) ? $input['limit'] : self::DEFAULT_LIMIT;
 
-        /** @var array<string, string|int> $filters */
-        $hits = $this->search->search(SearchMode::Hybrid, is_string($input['query'] ?? null) ? $input['query'] : '', $limit, $filters);
+        $query = is_string($input['query'] ?? null) ? $input['query'] : '';
+        $language = Language::tryFrom(is_string($input['language'] ?? null) ? $input['language'] : '') ?? LanguageDetector::detect($query);
 
-        $encoded = $this->output->encode(['results' => array_map($this->summary(...), $hits)], 'results');
+        /** @var array<string, string|int> $filters */
+        $hits = $this->search->search(SearchMode::Hybrid, $query, $limit, $filters, $language);
+
+        $encoded = $this->output->encode(['language' => $language->value, 'results' => array_map($this->summary(...), $hits)], 'results');
 
         return ToolResult::ok($encoded->json, array_slice(array_map(static fn (ListingSearchHit $hit): int => $hit->listing->id, $hits), 0, $encoded->kept));
     }

@@ -47,3 +47,9 @@ it('says that the lead tool only proposes and that the user confirms', function 
         ->and($prompt)->toContain('[action outcome]')
         ->and($prompt)->toMatch('/never invent.*contact/is');
 });
+
+it('tells the model which languages it may answer in and to set the language of a search', function () {
+    expect((new SystemPrompt)->render())->toMatch('/English, French or Spanish/')
+        ->toContain('language')->toContain('search_listings')
+        ->and(SystemPrompt::VERSION)->toBe('agent-v3');
+});

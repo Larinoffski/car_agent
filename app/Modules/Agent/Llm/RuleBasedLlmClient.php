@@ -3,6 +3,7 @@
 namespace App\Modules\Agent\Llm;
 
 use App\Modules\Agent\Answer\FinalAnswerSchema;
+use App\Modules\Agent\Language\LanguageDetector;
 use App\Modules\Agent\Tools\CreateDealerLeadTool;
 use App\Modules\Agent\Tools\ToolOutput;
 use App\Shared\Llm\LlmClient;
@@ -15,6 +16,7 @@ use App\Shared\Llm\TextBlock;
 use App\Shared\Llm\ToolResultBlock;
 use App\Shared\Llm\ToolUseBlock;
 use App\Shared\Llm\Usage;
+use App\Shared\Translation\Language;
 
 /**
  * A MOCK, not a model (ADR 0059). It understands no language: it looks for a few English keywords and numbers in the
@@ -28,7 +30,8 @@ use App\Shared\Llm\Usage;
  *  2. compare + two to four ids                              -> compare_listings
  *  3. a policy word (warranty, financing, trade-in, service, return, ...) -> search_docs
  *  4. the message is just a listing id                       -> get_listing
- *  5. anything else                                          -> search_listings with the text
+ *  5. anything else                                          -> search_listings with the text, and `language` when the
+ *     text reads as French or Spanish (LanguageDetector, a heuristic; the answer it writes stays English)
  * A rule whose tool is not offered in the request is skipped. It holds no state: the answer is a function of the
  * request alone.
  */
@@ -83,7 +86,9 @@ final class RuleBasedLlmClient implements LlmClient
             return ['get_listing', ['id' => (int) $match[1]]];
         }
         if ($offered('search_listings')) {
-            return ['search_listings', ['query' => mb_substr($text, 0, self::MAX_QUERY_CHARS)]];
+            $language = LanguageDetector::detect($text);
+
+            return ['search_listings', ['query' => mb_substr($text, 0, self::MAX_QUERY_CHARS), ...($language === Language::En ? [] : ['language' => $language->value])]];
         }
 
         return [null, []];

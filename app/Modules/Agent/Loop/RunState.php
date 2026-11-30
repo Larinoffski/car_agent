@@ -5,6 +5,7 @@ namespace App\Modules\Agent\Loop;
 use App\Modules\Agent\Tools\ToolCall;
 use App\Shared\Llm\Message;
 use App\Shared\Llm\Usage;
+use App\Shared\Translation\Language;
 
 /**
  * What one run accumulates. Created by AgentLoop::run and dropped with it: the loop itself keeps nothing.
@@ -28,8 +29,11 @@ final class RunState
 
     private readonly int $startedAt;
 
-    /** @param  list<Message>  $history */
-    public function __construct(array $history)
+    /**
+     * @param  list<Message>  $history
+     * @param  Language  $language  The language of the user's message, for the fallback answer.
+     */
+    public function __construct(array $history, public readonly Language $language = Language::En)
     {
         $this->messages = $history;
         $this->startedAt = hrtime(true);

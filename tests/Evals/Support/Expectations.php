@@ -55,7 +55,7 @@ final class Expectations
         self::equals($failures, $expect, 'steps', $result->steps);
         self::equals($failures, $expect, 'grounding_violations', count($result->groundingViolations));
         self::equals($failures, $expect, 'plain_text', $result->plainTextAnswer);
-        self::equals($failures, $expect, 'answer_is_fallback', $result->answer->answer === AgentLoop::FALLBACK_ANSWER);
+        self::equals($failures, $expect, 'answer_is_fallback', AgentLoop::isFallbackAnswer($result->answer->answer));
         if (array_key_exists('lead_count', $expect)) {
             self::equals($failures, $expect, 'lead_count', Lead::query()->count());
         }
