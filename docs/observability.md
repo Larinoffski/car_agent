@@ -84,6 +84,21 @@ where error_class is null order by latency_ms desc limit 10;
 select attempt, is_fallback, model, stop_reason, error_class, latency_ms, cost_micros from llm_calls where request_id = 'demo-req-1' order by id;
 ```
 
+## Logs
+
+Every environment logs to stderr (`LOG_CHANNEL=stderr`). The format is chosen by `LOG_FORMAT` (ADR 0073): `json`, one object per line, or `line`, Monolog's readable line. Unset, it is `json` in `staging` and `production` and `line` everywhere else, so a developer's terminal stays readable and a deployed log platform gets fields. To see the JSON on the local stack without restarting it, override the variable for one process: `docker exec -e LOG_FORMAT=json car_agent-app-1 php artisan <command>`.
+
+A JSON line carries `timestamp`, `level`, `message`, `environment`; `request_id` when the request has one (`/api/*` and `/graphql`, above); `conversation_id` (the conversation's public id) when the request or run looked up or created a conversation; `context` and `extra` for the rest; and, for an exception, an `exception` object with `class`, `message`, `code`, `file` (with the line) and a `trace` list. Only ids go into the log context, never message text or contact details (see "Deliberately not recorded"); a test checks that the contact details of a chat message appear in no line of the request. The context is the Context facade, which is scoped per request: under Octane one request's ids do not reach the next one.
+
+The conversation's public id is its credential (ADR 0057). Anyone who can read the logs can read the conversations they name, so the log store needs the access control of the database and a retention no longer than the conversation retention.
+
+Two lines produced on the local stack with `LOG_FORMAT=json` set for that one process (`docker exec -e LOG_FORMAT=json car_agent-app-1 ...`). The first is a real record of `php artisan listings:embed --sync`, which has no request. The second was emitted by a script that put a request id and a conversation id into the context and logged an exception, to show those fields (the trace of a script has no frames; in a request it is a list of `file:line` strings):
+
+```json
+{"timestamp":"2026-11-30T04:26:30.291+00:00","level":"info","message":"Listings embedded.","environment":"local","context":{"embedded":0,"unchanged":200,"empty":0,"skipped":0}}
+{"timestamp":"2026-11-30T04:26:37.525+00:00","level":"error","message":"Example failure.","environment":"local","request_id":"verify-1","conversation_id":"f31f8de8-4bd1-4d04-afe7-c40816b743a8","exception":{"class":"RuntimeException","message":"boom","code":0,"file":"Command line code:1"},"context":{"stop_cause":"provider_error"}}
+```
+
 ## Limits and retention
 
 - **Cost ceiling:** `llm.limits.conversation_cost_micros` (placeholder 5 000 000); a turn that starts at or above it is refused with 403 `conversation_cost_limit` (an expected answer, not logged as an error); a run that reaches it ends with `cost_limit`. Calls without a price count by tokens against `llm.limits.conversation_unpriced_tokens` (500 000).

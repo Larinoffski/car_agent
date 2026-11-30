@@ -15,7 +15,7 @@ Every environment writes logs to stderr (`LOG_CHANNEL=stderr`, ADR 0022). The re
 ## Decision
 
 - The `stderr` channel in `config/logging.php` takes its formatter from one variable, `LOG_FORMAT`: `json` or `line`. Unset, it is `json` when `APP_ENV` is `staging` or `production` and `line` in every other environment. The committed environment files are not changed (ADR 0003): the default lives in the config file, and a developer overrides it for one process with the variable.
-- `json` uses `App\Shared\Logging\StructuredLogFormatter`: one object per line with `timestamp`, `level`, `message`, `environment`; `request_id` and `conversation_id` at the top level when the context has them; `context` and `extra` for the rest; an exception as an `exception` object with class, message, code, file, line and a `trace` list.
+- `json` uses `App\Shared\Logging\StructuredLogFormatter`: one object per line with `timestamp`, `level`, `message`, `environment`; `request_id` and `conversation_id` at the top level when the context has them; `context` and `extra` for the rest; an exception as an `exception` object with class, message, code, file (with the line) and a `trace` list.
 - The conversation's public id is put into the log context where a conversation is looked up or created (`Conversation::byPublicId`, `Conversation::lockedByPublicId`, `ConversationService::turn`). The Context facade is bound scoped, so Octane drops it after each request; nothing is stored in a singleton or a static property.
 - Personal data stays out of the context: only ids are added. Message text, contact details and tool input are not logged (ADR 0064 and its tests); a test checks that contact details of a chat message appear in no line of the request.
 
