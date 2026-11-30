@@ -9,6 +9,7 @@ use App\Modules\Listings\Translation\TranslationBatchResult;
 use App\Shared\Translation\GlossaryTranslator;
 use App\Shared\Translation\Language;
 use App\Shared\Translation\Translator;
+use Illuminate\Database\QueryException;
 use Illuminate\Support\Facades\DB;
 
 // spyEmbedder() and someListings() come from EmbedListingsJobTest.php.
@@ -230,9 +231,78 @@ it('counts a translation whose embedding is a zero vector as empty and stores no
 
     $row = ListingTranslation::query()->where('listing_id', $listing->id)->firstOrFail();
     expect($result->translated)->toBe(1)->and($result->empty)->toBe(1)
-        ->and($row->embedding_hash)->toBeNull()
+        ->and($row->embedding_hash)->toBe((new ListingTranslationText)->embeddingHash('fake-hash-v1', $listing, $row))
+        ->and($row->embedding_model)->toBe('fake-hash-v1')
         ->and(DB::table('listing_translations')->whereNotNull('embedding')->count())->toBe(0)
         ->and($embedder->embeddedTexts())->toBe(1);
+});
+
+it('does not embed or write anything on a second run for a translation with a zero vector', function () {
+    $spy = spyTranslator();
+    $embedder = spyEmbedder();
+    $listing = Listing::factory()->create(['title' => 'EMPTYMARK', 'description' => 'EMPTYMARK']);
+    runTranslate([$listing->id]);
+    $translateCalls = count($spy->calls);
+    $embedCalls = count($embedder->calls);
+
+    $result = null;
+    $writes = translationWritesDuring(function () use ($listing, &$result) {
+        $result = runTranslate([$listing->id]);
+    });
+
+    expect($result->unchanged)->toBe(1)->and($result->translated)->toBe(0)->and($result->empty)->toBe(0)
+        ->and(count($spy->calls))->toBe($translateCalls)
+        ->and(count($embedder->calls))->toBe($embedCalls)
+        ->and($writes)->toBe([]);
+});
+
+it('updates the translation another worker committed meanwhile instead of inserting a duplicate', function () {
+    spyTranslator();
+    spyEmbedder();
+    config(['database.connections.holder' => config('database.connections.'.config('database.default'))]);
+    $holder = DB::connection('holder');
+
+    // Committed through a second connection, as in EmbedListingsJobTest: the test's own transaction is invisible to it.
+    $now = now()->toDateTimeString();
+    $dealerId = $holder->table('dealers')->insertGetId(['name' => 'Race Test', 'city' => 'Ottawa', 'province' => 'ON', 'phone' => '1', 'email' => 'race@example.test', 'created_at' => $now, 'updated_at' => $now]);
+    $id = $holder->table('listings')->insertGetId([
+        'dealer_id' => $dealerId, 'make' => 'Race', 'model' => 'Test', 'year' => 2020, 'mileage_km' => 1, 'price_cents' => 1,
+        'body_type' => 'sedan', 'transmission' => 'manual', 'fuel_type' => 'gasoline', 'title' => 'Race 1',
+        'description' => 'Heated seats.', 'status' => 'active', 'created_at' => $now, 'updated_at' => $now,
+    ]);
+    // A second worker commits its translation of the listing at the first query of the write transaction. Before the
+    // listing is locked that succeeds, and the job must see the row; once the row is locked the insert of the other
+    // worker waits for the lock (a foreign key check) and gives up here: either way, one row must be left.
+    $holder->statement("SET lock_timeout = '300ms'");
+    $fired = false;
+    DB::listen(function () use (&$fired, $holder, $id, $now) {
+        if ($fired || DB::transactionLevel() < 2) {
+            return;
+        }
+        $fired = true;
+        try {
+            $holder->table('listing_translations')->insert([
+                'listing_id' => $id, 'language' => 'fr', 'title' => 'Other worker', 'description' => 'Other worker',
+                'source_hash' => str_repeat('0', 64), 'translator_model' => 'other', 'created_at' => $now, 'updated_at' => $now,
+            ]);
+        } catch (QueryException) {
+            // Lock timeout: the listing is already locked by the job.
+        }
+    });
+
+    try {
+        $result = runTranslate([$id]);
+
+        expect($result->translated)->toBe(1)
+            ->and(DB::table('listing_translations')->where('listing_id', $id)->count())->toBe(1)
+            ->and(ListingTranslation::query()->where('listing_id', $id)->value('title'))->toBe('Race 1');
+    } finally {
+        DB::rollBack();
+        DB::beginTransaction();
+        $holder->table('listing_translations')->where('listing_id', $id)->delete();
+        $holder->table('listings')->where('id', $id)->delete();
+        $holder->table('dealers')->where('id', $dealerId)->delete();
+    }
 });
 
 it('reads no vector column and loads the listings with a fixed number of queries', function () {
