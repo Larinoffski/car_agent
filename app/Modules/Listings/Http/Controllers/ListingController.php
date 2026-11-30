@@ -13,6 +13,7 @@ use App\Modules\Listings\Http\Resources\ListingResource;
 use App\Modules\Listings\Models\Listing;
 use Illuminate\Database\Eloquent\Builder;
 use Illuminate\Http\Resources\Json\AnonymousResourceCollection;
+use Illuminate\Pagination\Cursor;
 
 class ListingController extends Controller
 {
@@ -35,15 +36,43 @@ class ListingController extends Controller
             ->when($request->filled('dealer_id'), fn (Builder $q) => $q->where('dealer_id', $request->integer('dealer_id')));
 
         // id is the last sort key everywhere: it makes the cursor position unique when rows tie.
-        match ($request->enum('sort', ListingSort::class) ?? ListingSort::Newest) {
+        $sort = $request->enum('sort', ListingSort::class) ?? ListingSort::Newest;
+        match ($sort) {
             ListingSort::Newest => $query->orderByDesc('created_at')->orderByDesc('id'),
             ListingSort::PriceAsc => $query->orderBy('price_cents')->orderBy('id'),
             ListingSort::PriceDesc => $query->orderByDesc('price_cents')->orderByDesc('id'),
         };
 
+        $cursor = $request->filled('cursor') ? Cursor::fromEncoded($request->string('cursor')->toString()) : null;
+        if ($cursor !== null) {
+            $this->boundByCursorRow($query, $sort, $cursor);
+        }
+
         $perPage = $request->filled('per_page') ? $request->integer('per_page') : 20;
 
         return ListingResource::collection($query->cursorPaginate($perPage)->withQueryString());
+    }
+
+    /**
+     * Laravel writes the cursor position as `(k < ?) or (k = ? and id < ?)`, which PostgreSQL cannot use as a btree bound: a deep page
+     * walks the index from the top. The same position as a row comparison, `(k, id) < (?, ?)`, is a bound the index can start at.
+     * It is redundant (Laravel's predicate stays and the two are equivalent), so the page is the same. The cursor has passed
+     * `ListingIndexRequest` (the keys of this sort, an integer id, a date or an integer price), and its own flag gives the
+     * direction: a cursor that points back reads the opposite way, so the operator is the mirror of the one of the sort (ADR 0070).
+     *
+     * @param  Builder<Listing>  $query
+     */
+    private function boundByCursorRow(Builder $query, ListingSort $sort, Cursor $cursor): void
+    {
+        [$column, $descending] = match ($sort) {
+            ListingSort::Newest => ['created_at', true],
+            ListingSort::PriceAsc => ['price_cents', false],
+            ListingSort::PriceDesc => ['price_cents', true],
+        };
+        $operator = $descending === $cursor->pointsToNextItems() ? '<' : '>';
+        $grammar = $query->getQuery()->getGrammar();
+
+        $query->whereRaw("({$grammar->wrap($column)}, {$grammar->wrap('id')}) {$operator} (?, ?)", [$cursor->parameter($column), $cursor->parameter('id')]);
     }
 
     public function show(int $id): ListingResource
