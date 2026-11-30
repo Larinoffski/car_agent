@@ -6,6 +6,8 @@ use Illuminate\Support\Facades\DB;
 // Helpers of the tests that run two processes: forked children with their own connection, signals through files, and a wait for
 // "the other process is blocked on a lock" read from pg_stat_activity, so that no test depends on a sleep being long enough.
 // Each test file requires it, so a file can be run alone.
+// Not safe to run in parallel against one database: waitForLockWaiters() counts any session that waits for a lock in the whole
+// database, not only the ones of this test, and the tests truncate the tables they use.
 
 /** @var list<int> $GLOBALS['concurrency_children'] */
 $GLOBALS['concurrency_children'] = [];
