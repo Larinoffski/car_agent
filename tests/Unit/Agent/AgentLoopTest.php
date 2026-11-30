@@ -574,13 +574,14 @@ it('succeeds when a retry does', function () {
 });
 
 it('keeps the retries inside the wall-clock limit of the run', function () {
-    // 5 seconds for the run: one wait of 4 seconds fits, a second one (8 in all) does not, so the run ends there.
+    // 5 seconds for the run: one wait of 4 seconds fits, a second one (8 in all) does not: no more waits, one attempt on the fallback model at once, and the run ends there.
     [$loop, $fake, $clock] = loopWithRetries(array_fill(0, 4, new LlmRateLimited('slow', 4.0)), 5.0);
 
     $result = $loop->run('hello', [], []);
 
     expect($result->stopCause)->toBe(StopCause::ProviderError)
-        ->and($fake->requests())->toHaveCount(2)
+        ->and($fake->requests())->toHaveCount(3)
+        ->and($clock->sleeps)->toBe([4.0])
         ->and($clock->now())->toBeLessThan(5.0);
 });
 

@@ -136,14 +136,36 @@ it('has no fallback when none is configured or it is the model already asked', f
     expect(fn () => ask($client))->toThrow(LlmServerError::class)->and($spy->calls)->toHaveCount(3);
 })->with(['none' => [null], 'empty' => [''], 'the same model' => ['m']]);
 
-it('does not wait past the deadline of the run', function () {
+it('goes straight to the fallback model when the next wait does not fit before the deadline', function () {
     [$client, $spy, $clock, $context] = resilient([new LlmRateLimited('slow', 4.0), new LlmRateLimited('slow', 4.0), okResponse()]);
-    // 5 seconds left: the first wait (4s) fits, the second (4s more, 8s in all) does not.
+    // 5 seconds left: the first wait (4s) fits, the second (4s more, 8s in all) does not, but the deadline has not passed.
     $context->deadline = $clock->now() + 5.0;
 
-    expect(fn () => ask($client))->toThrow(LlmRateLimited::class)
-        ->and($spy->calls)->toHaveCount(2)->and($clock->sleeps)->toBe([4.0])
+    $response = ask($client);
+
+    expect($response->content[0])->toBeInstanceOf(TextBlock::class)
+        ->and($spy->calls)->toBe([
+            ['model' => 'm', 'attempt' => 1, 'fallback' => false],
+            ['model' => 'm', 'attempt' => 2, 'fallback' => false],
+            ['model' => 'fb', 'attempt' => 3, 'fallback' => true],
+        ])
+        ->and($clock->sleeps)->toBe([4.0])
         ->and($clock->now())->toBeLessThan($context->deadline);
+});
+
+it('gives up with the last failure when the wait does not fit and there is no fallback', function () {
+    [$client, $spy, $clock, $context] = resilient([new LlmRateLimited('slow', 4.0), new LlmRateLimited('slow', 4.0), okResponse()], fallback: null);
+    $context->deadline = $clock->now() + 5.0;
+
+    expect(fn () => ask($client))->toThrow(LlmRateLimited::class)->and($spy->calls)->toHaveCount(2)->and($clock->sleeps)->toBe([4.0]);
+});
+
+it('gives up when the deadline has passed by the time the wait would start', function () {
+    [$client, $spy, $clock, $context] = resilient([new LlmServerError('a'), new LlmServerError('b'), okResponse()]);
+    $spy->callSeconds = 2.0;
+    $context->deadline = 1.0;
+
+    expect(fn () => ask($client))->toThrow(LlmServerError::class)->and($spy->calls)->toHaveCount(1)->and($clock->sleeps)->toBe([]);
 });
 
 it('does not retry at all after the deadline', function () {
@@ -168,4 +190,38 @@ it('leaves the context as it found it', function () {
     ask($client);
 
     expect($context->attempt)->toBe(1)->and($context->fallback)->toBeFalse();
+});
+
+it('honours only a finite positive retry-after, up to the cap', function (float $asked, float $expected) {
+    [$client, , $clock] = resilient([new LlmRateLimited('slow', $asked), okResponse()]);
+    $clock->jitter = 1.0;
+
+    ask($client);
+
+    expect($clock->sleeps)->toBe([$expected]);
+})->with([
+    'positive' => [2.0, 2.0],
+    'above the cap' => [1.0e9, 8.0],
+    'infinite' => [INF, 0.5],
+    'not a number' => [NAN, 0.5],
+    'negative' => [-3.0, 0.5],
+    'negative infinity' => [-INF, 0.5],
+    'zero' => [0.0, 0.5],
+]);
+
+it('rejects retry settings that make no sense', function (array $args) {
+    expect(fn () => new LlmRetrySettings(...$args))->toThrow(InvalidArgumentException::class);
+})->with([
+    'no attempts' => [[0, 0.5, 8.0, 'fb']],
+    'too many attempts' => [[11, 0.5, 8.0, 'fb']],
+    'negative base' => [[3, -0.1, 8.0, 'fb']],
+    'negative cap' => [[3, 0.0, -1.0, 'fb']],
+    'cap below base' => [[3, 2.0, 1.0, 'fb']],
+    'infinite cap' => [[3, 0.5, INF, 'fb']],
+    'not a number' => [[3, NAN, 8.0, 'fb']],
+]);
+
+it('accepts the limits of the allowed range', function () {
+    expect((new LlmRetrySettings(1, 0.0, 0.0, null))->maxAttempts)->toBe(1)
+        ->and((new LlmRetrySettings(10, 1.0, 1.0, null))->maxAttempts)->toBe(10);
 });
