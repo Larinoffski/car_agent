@@ -6,4 +6,5 @@ enum LeadStatus: string
 {
     case New = 'new';
     case Sent = 'sent';
+    case Closed = 'closed';
 }
