@@ -17,11 +17,14 @@ final class ListingSearchFilters
 
     /**
      * @param  array<string, string|int>  $filters  Column => value.
-     * @return array<string, string|int> The accepted filters plus `status = active`.
+     * @param  string  $alias  The alias of the listings table in a query that joins it (`l`), or empty when it is the table queried.
+     * @return array<string, string|int> The accepted filters plus `status = active`, their keys prefixed with the alias.
      */
-    public static function forActiveListings(array $filters): array
+    public static function forActiveListings(array $filters, string $alias = ''): array
     {
-        return [...array_intersect_key($filters, array_flip(self::COLUMNS)), 'status' => ListingStatus::Active->value];
+        $filters = [...array_intersect_key($filters, array_flip(self::COLUMNS)), 'status' => ListingStatus::Active->value];
+
+        return $alias === '' ? $filters : array_combine(array_map(static fn (string $column): string => "{$alias}.{$column}", array_keys($filters)), $filters);
     }
 
     /**
