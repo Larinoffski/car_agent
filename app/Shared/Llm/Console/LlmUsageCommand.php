@@ -3,7 +3,6 @@
 namespace App\Shared\Llm\Console;
 
 use App\Modules\Agent\Conversation\Models\Conversation;
-use App\Shared\Llm\Percentile;
 use Carbon\CarbonImmutable;
 use Illuminate\Console\Command;
 use Illuminate\Support\Facades\DB;
@@ -13,7 +12,8 @@ use Throwable;
 /**
  * Reads `llm_calls` (ADR 0064): per model and purpose, the number of calls (every attempt is one), failed attempts and
  * their share, tokens, cost in integer micro-units, calls whose model has no price (their cost is not in the sum), the
- * share of attempts on the fallback model and the p50 and p95 latency (nearest rank). The output depends only on the data.
+ * share of attempts on the fallback model and the p50 and p95 latency (nearest rank). Everything is aggregated in one SQL
+ * statement, so memory does not grow with the table. The output depends only on the data.
  */
 class LlmUsageCommand extends Command
 {
@@ -25,7 +25,7 @@ class LlmUsageCommand extends Command
 
     public function handle(): int
     {
-        $query = DB::table('llm_calls')->select(['model', 'purpose', 'input_tokens', 'output_tokens', 'cost_micros', 'latency_ms', 'is_fallback', 'error_class']);
+        $query = DB::table('llm_calls');
 
         $since = $this->option('since');
         if (is_string($since) && $since !== '') {
@@ -49,18 +49,31 @@ class LlmUsageCommand extends Command
             $query->where('conversation_id', $id);
         }
 
+        // One statement, whatever the size of the table: the groups (model and purpose) and the total come from the
+        // database, with the nearest-rank percentiles (percentile_disc) of the latency.
+        /** @var list<object{model: string|null, purpose: string|null, calls: int|string, errors: int|string, input_tokens: int|string, output_tokens: int|string, cost_micros: int|string, unpriced: int|string, fallbacks: int|string, p50: int|string|null, p95: int|string|null}> $rows */
+        $rows = $query
+            ->selectRaw('model, purpose, count(*) as calls, count(error_class) as errors, coalesce(sum(input_tokens), 0) as input_tokens, coalesce(sum(output_tokens), 0) as output_tokens, coalesce(sum(cost_micros), 0) as cost_micros, count(*) filter (where cost_micros is null) as unpriced, count(*) filter (where is_fallback) as fallbacks, percentile_disc(0.5) within group (order by latency_ms) as p50, percentile_disc(0.95) within group (order by latency_ms) as p95')
+            ->groupByRaw('grouping sets ((model, purpose), ())')
+            ->get()
+            ->all();
+
         /** @var array<string, LlmUsageGroup> $groups */
         $groups = [];
-        $total = new LlmUsageGroup('total', '');
-        /** @var object{model: string, purpose: string, input_tokens: int, output_tokens: int, cost_micros: int|null, latency_ms: int, is_fallback: bool, error_class: string|null} $row */
-        foreach ($query->orderBy('id')->cursor() as $row) {
-            $group = $groups[$row->model.'|'.$row->purpose] ??= new LlmUsageGroup($row->model, $row->purpose);
-            foreach ([$group, $total] as $target) {
-                $target->add($row->error_class, $row->input_tokens, $row->output_tokens, $row->cost_micros, (bool) $row->is_fallback, $row->latency_ms);
+        $total = null;
+        foreach ($rows as $row) {
+            $group = new LlmUsageGroup(
+                $row->model ?? 'total', $row->purpose ?? '', (int) $row->calls, (int) $row->errors, (int) $row->input_tokens, (int) $row->output_tokens,
+                (int) $row->cost_micros, (int) $row->unpriced, (int) $row->fallbacks, (int) $row->p50, (int) $row->p95,
+            );
+            if ($row->model === null) {
+                $total = $group;
+            } else {
+                $groups[$row->model.'|'.$row->purpose] = $group;
             }
         }
 
-        if ($groups === []) {
+        if ($groups === [] || $total === null) {
             $this->info('No model calls in the selection.');
 
             return self::SUCCESS;
@@ -81,7 +94,7 @@ class LlmUsageCommand extends Command
         return [
             $g->model, $g->purpose, $g->calls, $g->errors, self::percent($g->errors, $g->calls),
             $g->inputTokens, $g->outputTokens, $g->costMicros, $g->unpriced, self::percent($g->fallbacks, $g->calls),
-            Percentile::nearestRank($g->latencies, 50) ?? 0, Percentile::nearestRank($g->latencies, 95) ?? 0,
+            $g->p50, $g->p95,
         ];
     }
 
