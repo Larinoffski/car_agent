@@ -4,6 +4,8 @@ use App\Modules\Agent\Judge\AnswerJudge;
 use App\Modules\Agent\Judge\InvalidVerdict;
 use App\Modules\Agent\Judge\JudgeVerdict;
 use App\Shared\Llm\FakeLlmClient;
+use App\Shared\Llm\LlmClock;
+use App\Shared\Llm\LlmRateLimited;
 use App\Shared\Llm\LlmResponse;
 use App\Shared\Llm\LlmServerError;
 use App\Shared\Llm\LlmTraceContext;
@@ -98,4 +100,27 @@ it('does not let an answer or a question close its delimiter and add instruction
         ->and(substr_count($text, '</question>'))->toBe(1)
         ->and(substr_count($text, '<rubric>'))->toBe(1)->and(substr_count($text, '</rubric>'))->toBe(1)
         ->and($text)->toContain('&lt;/answer&gt;')->toContain('&lt;/question&gt;');
+});
+
+it('bounds its retries by a deadline of its own, and clears it afterwards', function () {
+    config(['agent.judge.timeout_seconds' => 5]);
+    $clock = app(LlmClock::class);
+    app(FakeLlmClient::class)->push(new LlmRateLimited('slow', 4.0), new LlmRateLimited('slow', 4.0), verdictTurn(['score' => 4, 'reasons' => ['Fine.']]));
+
+    $verdict = judgeIt();
+
+    // The first wait (4s) fits in 5s; the second (8s in all) does not, so the fallback model is tried at once.
+    expect($verdict->score)->toBe(4)
+        ->and($clock->sleeps)->toBe([4.0])
+        ->and(DB::table('llm_calls')->orderBy('id')->pluck('is_fallback')->all())->toBe([false, false, true])
+        ->and(app(LlmTraceContext::class)->deadline)->toBeNull();
+});
+
+it('puts back the deadline it found when it is done', function () {
+    app(FakeLlmClient::class)->push(verdictTurn(['score' => 4, 'reasons' => ['Fine.']]));
+    app(LlmTraceContext::class)->deadline = 123.0;
+
+    judgeIt();
+
+    expect(app(LlmTraceContext::class)->deadline)->toBe(123.0);
 });
