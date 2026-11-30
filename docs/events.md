@@ -59,6 +59,7 @@ The dead-lettering goes through the default exchange, which routes by queue name
 | The copy to the dead-letter queue is not confirmed | The message is not acked; the exception ends the consumer; the broker redelivers when the channel closes. |
 | The same event twice, or a second event of a lead already `sent` | Acked, no mail, no status change. |
 | Two consumers, the same event, at once | The second waits for the lock of the lead, then finds the record: one mail. |
+| The lead was closed (`listings:mark-sold`, `leads:close-stale`) before the event was consumed | Acked, no mail; the event is recorded in `processed_events` and the log line `lead.created not delivered: the lead was closed before the event was consumed` (lead id and event id only) says why. |
 | `EVENT_BUS_DRIVER=log` | `leads:notify-dealer`, `events:declare-topology` and `events:replay-dlq` print that there is nothing to do and exit with a non-zero code. |
 
 The replay of the dead-letter queue is in [runbooks/replay-dlq.md](runbooks/replay-dlq.md).
@@ -86,6 +87,29 @@ docker exec -e EVENT_BUS_DRIVER=rabbitmq car_agent-app-1 php artisan leads:notif
 ```
 
 Or set `EVENT_BUS_DRIVER=rabbitmq` in `envs/local.env` yourself and use the `make` targets.
+
+## Locking
+
+Several paths take row locks on listings and leads. They take them in one global order (ADR 0071), kept in one class, `App\Modules\Leads\Locking\LeadLocks`:
+
+1. the conversation row (`PendingActionService::confirm` only, `FOR UPDATE` on `conversations`);
+2. the listing row;
+3. lead rows, in ascending id, all in one `SELECT ... WHERE ... ORDER BY id FOR UPDATE` statement.
+
+| Path | What it locks | Where it is in the order | On a lead that is locked right now |
+|---|---|---|---|
+| `PendingActionService::confirm` | the conversation (update), then the listing (`FOR SHARE`), then inserts a lead | 1, 2 | not applicable: it creates the lead |
+| `NotifyDealer` | one lead (`FOR UPDATE`); it only reads the listing and the dealer, which never waits | 3, a single row | waits for it |
+| `listings:mark-sold {id}` | the listing (`FOR UPDATE`), then the new leads of the listing | 2, 3 | waits, up to `LEADS_LOCK_TIMEOUT_MS`, then fails with nothing changed |
+| `leads:close-stale {--days=}` | the new leads older than the cutoff, a batch (`LEADS_CLOSE_BATCH`, 500) per transaction | 3 | skips it (`SKIP LOCKED`); the next run finds it if it is still `new` |
+
+Why it is enough: a cycle of waits needs two transactions that take two locks in opposite order. In this order every transaction that takes the listing takes it before any lead, and leads are taken in ascending id in a single statement, so one of two overlapping transactions queues behind the other. `NotifyDealer` holds one lead and waits for nothing else; `close-stale` never waits. `tests/Feature/Concurrency/LeadDeadlockTest.php` shows what happens without the order: two transactions that lock two leads in opposite order get `40P01 deadlock_detected` for one of them.
+
+Who wins a lead that a mail and a closing both want: the one that locks the row first. If `NotifyDealer` is first, the closing meets a `sent` lead (the statement re-checks `status = 'new'` after the wait) and leaves it; if the closing is first, `NotifyDealer` finds `closed`, sends nothing, records the event and acks it. A lead is never both `sent` and `closed`. A `sent` lead on a sold listing is normal: the dealer was told before the listing was sold.
+
+`listings:mark-sold` and `leads:close-stale` run in a transaction with `SET LOCAL lock_timeout` (`LEADS_LOCK_TIMEOUT_MS`, 3000, `config/leads.php`). A lock that is not granted in time ends the command with `LeadLocksBusy`, a message without SQL, and rolls the transaction back. The bound must exceed the mail transport timeout, because `NotifyDealer` holds its lead while it sends (see the limit above). `NotifyDealer` itself has no lock timeout.
+
+A path that locks more than one of these rows must go through `LeadLocks` and keep the order. `tests/Feature/Concurrency`: `LeadLockOrderTest` (writers over the same leads at the same moment, 15 rounds; with the order replaced by a per-process arbitrary one it deadlocks in the fourth round), `NotifyDealerAndWritersTest` (both winners), `LeadLockTimeoutTest`, `ConfirmAndSoldListingTest`.
 
 ## Data
 
