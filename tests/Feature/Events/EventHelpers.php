@@ -17,8 +17,14 @@ final class RecordingEventBus implements EventBus
 
     public ?Throwable $fails = null;
 
+    /** @var array<string, Throwable> Failures for single event ids. */
+    public array $failsFor = [];
+
     public function publish(string $name, string $eventId, array $payload): void
     {
+        if (isset($this->failsFor[$eventId])) {
+            throw $this->failsFor[$eventId];
+        }
         if ($this->fails !== null) {
             throw $this->fails;
         }

@@ -13,8 +13,10 @@ return [
     ],
 
     // A failed event is tried again after base * 2^(attempts - 1) seconds, at most `backoff_max_seconds`.
-    // There is no attempt limit: an event stays in the table until the broker takes it.
+    // An event that fails this many times for reasons of its own (not a failure of the bus: unreachable, no confirm) is parked:
+    // the relay skips it and logs it once at error level until `outbox:retry-failed` re-arms it.
     'backoff_base_seconds' => (int) env('OUTBOX_BACKOFF_BASE_SECONDS', 5),
     'backoff_max_seconds' => (int) env('OUTBOX_BACKOFF_MAX_SECONDS', 300),
+    'max_attempts' => (int) env('OUTBOX_MAX_ATTEMPTS', 10),
 
 ];

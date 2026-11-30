@@ -4,6 +4,7 @@ namespace App\Shared\Events;
 
 use Closure;
 use PhpAmqpLib\Channel\AMQPChannel;
+use PhpAmqpLib\Exception\AMQPExceptionInterface;
 use PhpAmqpLib\Exception\AMQPTimeoutException;
 use PhpAmqpLib\Exchange\AMQPExchangeType;
 use PhpAmqpLib\Message\AMQPMessage;
@@ -30,25 +31,27 @@ final class RabbitMqEventBus implements EventBus
 
     public function publish(string $name, string $eventId, array $payload): void
     {
-        $channel = $this->channel();
-
-        $message = new AMQPMessage(
-            json_encode(['event_id' => $eventId, 'name' => $name, 'payload' => $payload], JSON_THROW_ON_ERROR),
-            [
-                'content_type' => 'application/json',
-                'delivery_mode' => AMQPMessage::DELIVERY_MODE_PERSISTENT,
-                'message_id' => $eventId,
-                'type' => $name,
-            ],
-        );
-
-        $this->takeReturned();
-        $channel->basic_publish($message, $this->exchange, $name, true);
-
         try {
+            $channel = $this->channel();
+
+            $message = new AMQPMessage(
+                json_encode(['event_id' => $eventId, 'name' => $name, 'payload' => $payload], JSON_THROW_ON_ERROR),
+                [
+                    'content_type' => 'application/json',
+                    'delivery_mode' => AMQPMessage::DELIVERY_MODE_PERSISTENT,
+                    'message_id' => $eventId,
+                    'type' => $name,
+                ],
+            );
+
+            $this->takeReturned();
+            $channel->basic_publish($message, $this->exchange, $name, true);
             $channel->wait_for_pending_acks_returns($this->confirmTimeout);
         } catch (AMQPTimeoutException $e) {
-            throw new EventBusFailure("RabbitMQ did not confirm event [{$eventId}] within {$this->confirmTimeout}s.", 0, $e);
+            throw new EventBusUnavailable("RabbitMQ did not confirm event [{$eventId}] within {$this->confirmTimeout}s.", 0, $e);
+        } catch (AMQPExceptionInterface $e) {
+            // The library's own failures are the connection, the channel or the protocol: the bus, not the event.
+            throw new EventBusUnavailable('RabbitMQ is unreachable or closed the connection or channel ('.class_basename($e).').', 0, $e);
         }
 
         if (($reason = $this->takeReturned()) !== null) {

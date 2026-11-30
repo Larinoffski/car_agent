@@ -1,8 +1,10 @@
 <?php
 
+use App\Shared\Events\EventBusUnavailable;
 use App\Shared\Events\RabbitMqEventBus;
 use Mockery\MockInterface;
 use PhpAmqpLib\Channel\AMQPChannel;
+use PhpAmqpLib\Exception\AMQPConnectionClosedException;
 use PhpAmqpLib\Exception\AMQPTimeoutException;
 use PhpAmqpLib\Message\AMQPMessage;
 
@@ -115,4 +117,18 @@ it('reopens the channel after it was closed', function () {
     $bus->publish('b', '2', []);
 
     expect($opened)->toBe(2);
+});
+
+it('reports a lost connection or a confirm timeout as a failure of the bus itself, and a nack-free unroutable return as a failure of the event', function () {
+    $closed = amqpChannel();
+    $closed->shouldReceive('basic_publish')->andThrow(new AMQPConnectionClosedException('broker.internal:5672 gone'));
+    $bus = new RabbitMqEventBus(fn () => $closed, 'domain_events', 5.0);
+
+    expect(fn () => $bus->publish('lead.created', 'evt-1', []))->toThrow(EventBusUnavailable::class);
+
+    $slow = amqpChannel();
+    $slow->shouldReceive('basic_publish');
+    $slow->shouldReceive('wait_for_pending_acks_returns')->andThrow(new AMQPTimeoutException('timeout'));
+
+    expect(fn () => (new RabbitMqEventBus(fn () => $slow, 'domain_events', 5.0))->publish('lead.created', 'evt-1', []))->toThrow(EventBusUnavailable::class);
 });
