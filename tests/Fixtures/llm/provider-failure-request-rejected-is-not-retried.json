@@ -1,0 +1,40 @@
+{
+  "description": "The provider rejects the request itself: it is not retried and the fallback model is not tried; one attempt is traced and the run ends with provider_error.",
+  "user_message": "Is there a Camry?",
+  "allowed_tools": [
+    "search_listings",
+    "get_listing",
+    "compare_listings",
+    "search_docs"
+  ],
+  "turns": [
+    {
+      "fail": "request_rejected"
+    },
+    {
+      "stop": "tool_use",
+      "usage": [
+        400,
+        40
+      ],
+      "content": [
+        {
+          "type": "tool_use",
+          "id": "tu_1",
+          "name": "final_answer",
+          "input": {
+            "answer": "The 2019 Camry is available.",
+            "listing_ids": []
+          }
+        }
+      ]
+    }
+  ],
+  "expect": {
+    "stop_cause": "provider_error",
+    "answer_is_fallback": true,
+    "llm_call_count": 1,
+    "llm_error_count": 1,
+    "llm_fallback_count": 0
+  }
+}

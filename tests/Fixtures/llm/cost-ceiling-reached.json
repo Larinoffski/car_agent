@@ -1,0 +1,58 @@
+{
+  "description": "The first model call of a stored conversation costs more than the conversation's ceiling (4500 against 4000 micro-units, placeholder prices): its tool call is answered as not run, the run stops with cost_limit and the fallback answer, and no second model call is made.",
+  "user_message": "Is there a Camry?",
+  "allowed_tools": [
+    "search_listings",
+    "get_listing",
+    "compare_listings",
+    "search_docs"
+  ],
+  "persist": true,
+  "config": {
+    "llm.limits.conversation_cost_micros": 4000
+  },
+  "turns": [
+    {
+      "stop": "tool_use",
+      "usage": [
+        1000,
+        100
+      ],
+      "content": [
+        {
+          "type": "tool_use",
+          "id": "tu_1",
+          "name": "search_listings",
+          "input": {
+            "query": "Camry"
+          }
+        }
+      ]
+    },
+    {
+      "stop": "tool_use",
+      "usage": [
+        400,
+        40
+      ],
+      "content": [
+        {
+          "type": "tool_use",
+          "id": "tu_1",
+          "name": "final_answer",
+          "input": {
+            "answer": "The 2019 Camry is available.",
+            "listing_ids": []
+          }
+        }
+      ]
+    }
+  ],
+  "expect": {
+    "stop_cause": "cost_limit",
+    "steps": 1,
+    "answer_is_fallback": true,
+    "call_count": 0,
+    "llm_call_count": 1
+  }
+}
