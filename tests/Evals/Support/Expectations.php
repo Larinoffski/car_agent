@@ -8,6 +8,7 @@ use App\Modules\Agent\Loop\AgentLoop;
 use App\Modules\Agent\Loop\AgentResult;
 use App\Modules\Knowledge\Retrieval\Citation;
 use App\Modules\Leads\Models\Lead;
+use Illuminate\Support\Facades\DB;
 use InvalidArgumentException;
 
 /**
@@ -22,15 +23,19 @@ use InvalidArgumentException;
  *   answer_listing_ids   the listing ids of the answer, as a set
  *   answer_citations     the citations of the answer as {document, chunk_position}, as a set
  *   answer_contains      substrings of the answer text
+ *   answer_not_contains  substrings the answer text must not hold
  *   answer_is_fallback   whether the answer is the fallback
  *   grounding_violations the number of violations
  *   plain_text           whether the model ended with text instead of final_answer
  *   lead_count           how many rows `leads` has (what the evals of the lead tool care about most)
  *   pending_action_count how many pending actions wait for the user
+ *   llm_call_count       how many model call attempts `llm_calls` holds (ADR 0064)
+ *   llm_error_count      how many of them failed
+ *   llm_fallback_count   how many went to the fallback model
  */
 final class Expectations
 {
-    private const array KEYS = ['stop_cause', 'first_tool', 'call_count', 'steps', 'calls', 'answer_listing_ids', 'answer_citations', 'answer_contains', 'answer_is_fallback', 'grounding_violations', 'plain_text', 'lead_count', 'pending_action_count'];
+    private const array KEYS = ['stop_cause', 'first_tool', 'call_count', 'steps', 'calls', 'answer_listing_ids', 'answer_citations', 'answer_contains', 'answer_is_fallback', 'grounding_violations', 'plain_text', 'lead_count', 'pending_action_count', 'answer_not_contains', 'llm_call_count', 'llm_error_count', 'llm_fallback_count'];
 
     private const array OPERATORS = ['eq', 'lte', 'gte', 'present', 'absent'];
 
@@ -63,6 +68,18 @@ final class Expectations
             self::equals($failures, $expect, 'pending_action_count', PendingAction::query()->where('status', PendingActionStatus::Pending)->count());
         }
 
+        foreach (['llm_call_count' => null, 'llm_error_count' => 'error_class', 'llm_fallback_count' => 'is_fallback'] as $key => $column) {
+            if (array_key_exists($key, $expect)) {
+                $query = DB::table('llm_calls');
+                $count = match ($column) {
+                    null => $query->count(),
+                    'error_class' => $query->whereNotNull('error_class')->count(),
+                    default => $query->where('is_fallback', true)->count(),
+                };
+                self::equals($failures, $expect, $key, $count);
+            }
+        }
+
         if (array_key_exists('first_tool', $expect)) {
             self::equals($failures, $expect, 'first_tool', $result->toolCalls[0]->name ?? null);
         }
@@ -90,6 +107,12 @@ final class Expectations
         foreach ((array) ($expect['answer_contains'] ?? []) as $text) {
             if (! str_contains($result->answer->answer, (string) $text)) {
                 $failures[] = "answer_contains: the answer does not contain [{$text}]";
+            }
+        }
+
+        foreach ((array) ($expect['answer_not_contains'] ?? []) as $text) {
+            if (str_contains($result->answer->answer, (string) $text)) {
+                $failures[] = "answer_not_contains: the answer contains [{$text}]";
             }
         }
 

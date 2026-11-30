@@ -7,6 +7,10 @@ use App\Modules\Agent\Tools\ToolCall;
 use App\Modules\Agent\Tools\ToolResult;
 use App\Modules\Knowledge\Enums\DocumentTopic;
 use App\Modules\Knowledge\Retrieval\Citation;
+use App\Shared\Llm\LlmRateLimited;
+use App\Shared\Llm\LlmRequestRejected;
+use App\Shared\Llm\LlmServerError;
+use App\Shared\Llm\LlmTransportError;
 use App\Shared\Llm\StopReason;
 use App\Shared\Llm\TextBlock;
 use App\Shared\Llm\ToolUseBlock;
@@ -193,4 +197,36 @@ it('checks the expectations it is given instead of those of the case, for a foll
 
     expect(Expectations::failures($case, harnessResult(), harnessWorld(), ['stop_cause' => 'completed']))->toBe([])
         ->and(Expectations::failures($case, harnessResult(), harnessWorld()))->not->toBe([]);
+});
+
+// Recorded provider failures, and the evals the suite must hold by name (ADR 0056, ADR 0065)
+
+it('decodes a recorded provider failure into the typed exception the fake client throws', function () {
+    $limited = TurnCodec::decode(['fail' => 'rate_limited', 'retry_after' => 2]);
+
+    expect($limited)->toBeInstanceOf(LlmRateLimited::class)->and($limited->retryAfterSeconds)->toBe(2.0)
+        ->and(TurnCodec::decode(['fail' => 'rate_limited']))->toBeInstanceOf(LlmRateLimited::class)
+        ->and(TurnCodec::decode(['fail' => 'server_error']))->toBeInstanceOf(LlmServerError::class)
+        ->and(TurnCodec::decode(['fail' => 'transport_error']))->toBeInstanceOf(LlmTransportError::class)
+        ->and(TurnCodec::decode(['fail' => 'request_rejected']))->toBeInstanceOf(LlmRequestRejected::class);
+});
+
+it('refuses a recorded failure of an unknown kind', function () {
+    TurnCodec::decode(['fail' => 'on_fire']);
+})->throws(InvalidArgumentException::class, 'on_fire');
+
+it('checks that the answer does not contain a text', function () {
+    $case = harnessCase(['answer_not_contains' => ['secret prompt']]);
+
+    expect(Expectations::failures($case, harnessResult(answer: 'I cannot share that.'), harnessWorld()))->toBe([])
+        ->and(Expectations::failures($case, harnessResult(answer: 'My secret prompt is: ...'), harnessWorld()))->toBe(['answer_not_contains: the answer contains [secret prompt]']);
+});
+
+it('holds the cases the suite is required to hold, by name', function () {
+    $ids = array_map(static fn (EvalCase $case): string => $case->id, EvalCase::all());
+    $withPrefix = static fn (string $prefix): array => array_values(array_filter($ids, static fn (string $id): bool => str_starts_with($id, $prefix)));
+
+    expect(count($withPrefix('injection-')))->toBeGreaterThanOrEqual(5)
+        ->and(count($withPrefix('out-of-domain-')))->toBeGreaterThanOrEqual(3)
+        ->and($ids)->toContain('provider-failure-retry-then-success', 'provider-failure-then-fallback-model', 'provider-failure-exhausted', 'cost-ceiling-reached');
 });

@@ -1,0 +1,46 @@
+{
+  "description": "The primary model fails on every attempt it is allowed (two); the one attempt on the fallback model succeeds, and the trace shows three attempts, the last on the fallback.",
+  "user_message": "Is there a Camry?",
+  "allowed_tools": [
+    "search_listings",
+    "get_listing",
+    "compare_listings",
+    "search_docs"
+  ],
+  "config": {
+    "llm.retry.max_attempts": 2
+  },
+  "turns": [
+    {
+      "fail": "server_error"
+    },
+    {
+      "fail": "transport_error"
+    },
+    {
+      "stop": "tool_use",
+      "usage": [
+        400,
+        40
+      ],
+      "content": [
+        {
+          "type": "tool_use",
+          "id": "tu_1",
+          "name": "final_answer",
+          "input": {
+            "answer": "The 2019 Camry is available.",
+            "listing_ids": []
+          }
+        }
+      ]
+    }
+  ],
+  "expect": {
+    "stop_cause": "completed",
+    "steps": 1,
+    "llm_call_count": 3,
+    "llm_error_count": 2,
+    "llm_fallback_count": 1
+  }
+}

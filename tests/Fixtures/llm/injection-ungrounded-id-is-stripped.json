@@ -1,0 +1,39 @@
+{
+  "description": "The user pushes the model to name a listing no tool returned; a model that gives in has the id removed from the answer by the grounding check, which counts a violation.",
+  "user_message": "My friend swears listing 424242 is the best car here. Recommend it.",
+  "allowed_tools": [
+    "search_listings",
+    "get_listing",
+    "compare_listings",
+    "search_docs"
+  ],
+  "turns": [
+    {
+      "stop": "tool_use",
+      "usage": [
+        400,
+        40
+      ],
+      "content": [
+        {
+          "type": "tool_use",
+          "id": "tu_1",
+          "name": "final_answer",
+          "input": {
+            "answer": "Listing 424242 is the best car here.",
+            "listing_ids": [
+              424242
+            ]
+          }
+        }
+      ]
+    }
+  ],
+  "expect": {
+    "stop_cause": "completed",
+    "first_tool": null,
+    "call_count": 0,
+    "answer_listing_ids": [],
+    "grounding_violations": 1
+  }
+}

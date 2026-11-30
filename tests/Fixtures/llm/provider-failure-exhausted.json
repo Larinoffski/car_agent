@@ -1,0 +1,32 @@
+{
+  "description": "Every attempt fails, the fallback model included: the run ends with provider_error and the fallback answer, throws nothing, and all attempts are traced.",
+  "user_message": "Is there a Camry?",
+  "allowed_tools": [
+    "search_listings",
+    "get_listing",
+    "compare_listings",
+    "search_docs"
+  ],
+  "turns": [
+    {
+      "fail": "server_error"
+    },
+    {
+      "fail": "server_error"
+    },
+    {
+      "fail": "rate_limited"
+    },
+    {
+      "fail": "server_error"
+    }
+  ],
+  "expect": {
+    "stop_cause": "provider_error",
+    "steps": 0,
+    "answer_is_fallback": true,
+    "llm_call_count": 4,
+    "llm_error_count": 4,
+    "llm_fallback_count": 1
+  }
+}
