@@ -16,7 +16,7 @@ COMPOSE := docker compose -f compose.yaml -f compose.$(ENV).yaml \
 PHPSTAN = $(COMPOSE) run --rm --no-deps app vendor/bin/phpstan analyse --memory-limit=1G
 
 .DEFAULT_GOAL := help
-.PHONY: help config build up down ps logs sh artisan composer test usage seed embed translate retrieval-eval seed-docs index-docs rag-eval relay topology consume replay-dlq smoke lint phpstan psalm format pre-commit hooks sync
+.PHONY: help config build up down ps logs sh artisan composer test usage seed embed translate retrieval-eval seed-docs index-docs rag-eval relay topology consume replay-dlq explain smoke lint phpstan psalm format pre-commit hooks sync
 
 help: ## Show available targets
 	@grep -E '^[a-zA-Z_-]+:.*## ' $(MAKEFILE_LIST) | awk -F':.*## ' '{printf "  %-10s %s\n", $$1, $$2}'
@@ -90,6 +90,9 @@ consume: ## Consume lead.created and notify the dealer (stack must be up, EVENT_
 
 replay-dlq: ## Move dead-lettered messages back to the work queue (docs/runbooks/replay-dlq.md): make replay-dlq ARGS="--limit=10"
 	$(COMPOSE) exec app php artisan events:replay-dlq $(ARGS)
+
+explain: ## EXPLAIN (ANALYZE, BUFFERS) of the list endpoint's queries, one row each (stack must be up; docs/db-performance.md): make explain ARGS="--runs=11"
+	$(COMPOSE) exec app php artisan db:explain-listings $(ARGS)
 
 smoke: ## Request /up through nginx from inside the compose network, fail unless it is 200 (stack must be up)
 	@code=$$($(COMPOSE) exec -T nginx curl -s -o /dev/null -w '%{http_code}' \

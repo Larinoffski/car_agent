@@ -3,6 +3,7 @@
 namespace App\Modules\Listings;
 
 use App\Modules\Listings\Console\EmbedListingsCommand;
+use App\Modules\Listings\Console\ExplainListingsCommand;
 use App\Modules\Listings\Console\RetrievalEvalCommand;
 use App\Modules\Listings\Console\SeedListingsCommand;
 use App\Modules\Listings\Console\TranslateListingsCommand;
@@ -55,6 +56,6 @@ class ListingsServiceProvider extends ServiceProvider
             $app->make(ListingTranslationHitLoader::class),
         ));
 
-        $this->commands([SeedListingsCommand::class, EmbedListingsCommand::class, TranslateListingsCommand::class, VectorBenchmarkCommand::class, RetrievalEvalCommand::class]);
+        $this->commands([SeedListingsCommand::class, EmbedListingsCommand::class, TranslateListingsCommand::class, VectorBenchmarkCommand::class, RetrievalEvalCommand::class, ExplainListingsCommand::class]);
     }
 }
