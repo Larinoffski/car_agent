@@ -50,7 +50,8 @@ return [
 
     /*
     | How long `llm_calls` rows are kept (php artisan conversations:purge deletes the older ones too). Not shorter than
-    | agent.retention.conversation_days: the cost ceiling of a conversation reads these rows (ADR 0064).
+    | agent.retention.conversation_days: the cost ceiling of a conversation reads these rows (ADR 0064), so a shorter
+    | value is raised to the conversation retention where the purge reads it.
     */
     'retention' => [
         'trace_days' => (int) env('LLM_TRACE_RETENTION_DAYS', 90),
