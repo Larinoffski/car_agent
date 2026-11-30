@@ -91,3 +91,39 @@ it('says so when there is nothing to report, and rejects a bad option', function
     $this->artisan('llm:usage --since=not-a-date')->assertFailed();
     $this->artisan('llm:usage --conversation=nope')->assertFailed();
 });
+
+/** @return list<string> The SQL of the statements `llm:usage` ran on llm_calls. */
+function usageStatements(string $options = ''): array
+{
+    DB::flushQueryLog();
+    DB::enableQueryLog();
+    usageTable($options);
+    DB::disableQueryLog();
+
+    return array_values(array_filter(array_column(DB::getQueryLog(), 'query'), static fn (string $sql): bool => str_contains($sql, 'llm_calls')));
+}
+
+it('aggregates in the database: a constant number of statements, none of them reads the rows', function () {
+    seedUsage();
+    $few = usageStatements();
+
+    DB::table('llm_calls')->insert(array_map(static fn (int $i): array => [
+        'purpose' => $i % 2 === 0 ? 'agent' : 'judge', 'provider' => 'fake', 'model' => 'bulk'.($i % 3), 'attempt' => 1, 'input_tokens' => 1,
+        'output_tokens' => 1, 'cost_micros' => 1, 'latency_ms' => $i, 'created_at' => '2026-11-20 12:00:00',
+    ], range(1, 500)));
+    $many = usageStatements();
+
+    expect($few)->toHaveCount(1)->and($many)->toHaveCount(count($few))
+        ->and($many[0])->toContain('percentile_disc')->toContain('group by');
+});
+
+it('takes the nearest-rank percentile of many rows in the database', function () {
+    DB::table('llm_calls')->insert(array_map(static fn (int $i): array => [
+        'purpose' => 'agent', 'provider' => 'fake', 'model' => 'm', 'attempt' => 1, 'input_tokens' => 0, 'output_tokens' => 0,
+        'cost_micros' => 0, 'latency_ms' => $i, 'created_at' => '2026-11-20 12:00:00',
+    ], range(1, 100)));
+
+    $table = usageTable();
+
+    expect($table[1][10])->toBe('50')->and($table[1][11])->toBe('95')->and($table[2][10])->toBe('50');
+});
