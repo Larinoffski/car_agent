@@ -62,3 +62,11 @@ it('fails loudly when more than one query targets listings', function () {
 
     app(ListEndpointQueryCapture::class)->capture('/probe/two', []);
 })->throws(RuntimeException::class, 'more than one query');
+
+it('captures the row-value bound the controller adds for a cursor, so a deep page is explained as the endpoint runs it', function () {
+    $cursor = (new Cursor(['created_at' => '2026-01-02 03:04:05', 'id' => 77]))->encode();
+
+    $sql = app(ListEndpointQueryCapture::class)->capture('/api/v1/listings', ['cursor' => $cursor]);
+
+    expect($sql)->toContain('("created_at", "id") < (\'2026-01-02 03:04:05\', 77)');
+});
