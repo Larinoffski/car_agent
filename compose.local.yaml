@@ -96,6 +96,11 @@ services:
       timeout: 5s
       retries: 10
 
+  # PAIRING: the publisher and the consumer must use the same driver. The `scheduler` service above runs the outbox
+  # relay with the driver of the env_file (`EVENT_BUS_DRIVER` in envs/local.env, default `log`), while this service
+  # forces `rabbitmq`. The full event path therefore needs `EVENT_BUS_DRIVER=rabbitmq` in envs/local.env (edited by the
+  # developer) together with COMPOSE_PROFILES=rabbitmq,scheduler. With the `log` driver the relay never publishes to the
+  # broker and this consumer has nothing to consume. See docs/events.md.
   # The consumer of lead.created (ADR 0069). It exits when the broker connection is lost, by design, so it needs a
   # supervisor: restart. It reads from the broker, so it is started with the driver it needs, whatever the env_file says.
   consumer:
