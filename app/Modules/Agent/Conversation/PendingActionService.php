@@ -8,12 +8,14 @@ use App\Modules\Agent\Conversation\Models\PendingAction;
 use App\Modules\Agent\Loop\SystemPrompt;
 use App\Modules\Agent\Tools\PendingActionProposal;
 use App\Modules\Leads\Enums\LeadStatus;
+use App\Modules\Leads\Events\LeadCreated;
 use App\Modules\Leads\Models\Lead;
 use App\Modules\Listings\Enums\ListingStatus;
 use App\Modules\Listings\Models\Listing;
 use App\Shared\Llm\Message;
 use App\Shared\Llm\Role;
 use App\Shared\Llm\TextBlock;
+use App\Shared\Outbox\Outbox;
 use Carbon\CarbonImmutable;
 use Illuminate\Database\QueryException;
 use Illuminate\Support\Facades\DB;
@@ -28,9 +30,13 @@ use RuntimeException;
  * Both lock the conversation row for their short transaction, so two confirmations of one action run one after the
  * other (a repeated or concurrent confirm finds the action confirmed and returns it), and refuse a conversation that
  * is busy with a turn (ConversationBusy), so an outcome never lands in the middle of a run.
+ *
+ * The `lead.created` event goes to the outbox in the same transaction as the lead (ADR 0068).
  */
 final class PendingActionService
 {
+    public function __construct(private readonly Outbox $outbox) {}
+
     /**
      * Stores the proposal as the one pending action of the conversation; one that was pending is replaced. Call it
      * inside the transaction of the turn, which holds the lock.
@@ -141,6 +147,8 @@ final class PendingActionService
                 // neither up the stack, where the handler would log it, nor into `previous`, which is logged as well.
                 throw new RuntimeException("The lead could not be stored (SQLSTATE {$e->getCode()}).");
             }
+            // The event of the lead is written in this transaction (ADR 0068): no lead without it, no event without a lead.
+            $this->outbox->record(LeadCreated::NAME, LeadCreated::payload($lead, $listing->dealer_id));
             $action->lead_id = $lead->id;
             $this->close($conversation, $action, PendingActionStatus::Confirmed, "The user confirmed the pending action {$action->type} for listing {$listingId}. The request to the dealer was created. Do not propose it again.");
 

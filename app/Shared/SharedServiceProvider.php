@@ -21,6 +21,7 @@ use App\Shared\Llm\OpenAiLlmClient;
 use App\Shared\Llm\ResilientLlmClient;
 use App\Shared\Llm\SystemLlmClock;
 use App\Shared\Llm\TracingLlmClient;
+use App\Shared\Outbox\Console\OutboxRelayCommand;
 use App\Shared\Search\ElasticsearchScoutEngine;
 use App\Shared\Translation\GlossaryTranslator;
 use App\Shared\Translation\LlmTranslator;
@@ -112,7 +113,7 @@ class SharedServiceProvider extends ServiceProvider
 
     public function boot(): void
     {
-        $this->commands([LlmUsageCommand::class]);
+        $this->commands([LlmUsageCommand::class, OutboxRelayCommand::class]);
 
         $this->callAfterResolving(EngineManager::class, function (EngineManager $manager): void {
             $manager->extend('elasticsearch', fn (): ElasticsearchScoutEngine => new ElasticsearchScoutEngine);

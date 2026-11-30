@@ -1,0 +1,20 @@
+<?php
+
+return [
+
+    /*
+    | The relay of the transactional outbox (ADR 0068): `outbox:relay`.
+    */
+    'relay' => [
+        // Most events one run publishes, and the default of --batch.
+        'batch' => (int) env('OUTBOX_BATCH', 100),
+        // Seconds the long-running relay sleeps when nothing was published.
+        'poll_seconds' => (int) env('OUTBOX_POLL_SECONDS', 2),
+    ],
+
+    // A failed event is tried again after base * 2^(attempts - 1) seconds, at most `backoff_max_seconds`.
+    // There is no attempt limit: an event stays in the table until the broker takes it.
+    'backoff_base_seconds' => (int) env('OUTBOX_BACKOFF_BASE_SECONDS', 5),
+    'backoff_max_seconds' => (int) env('OUTBOX_BACKOFF_MAX_SECONDS', 300),
+
+];
