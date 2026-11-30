@@ -13,6 +13,10 @@ use Illuminate\Support\Facades\DB;
  * Safe on a populated table: every index is built and dropped CONCURRENTLY, which cannot run in a transaction. A build that
  * fails leaves an invalid index of that name; the next run drops it and builds it again, and a valid one is left alone, so
  * the migration can be run again after any failure half-way. The new indexes are built before the old ones go.
+ *
+ * Run it as a single deploy step: an invalid index is also the in-progress state of a concurrent build, so two `migrate` runs at
+ * the same time would drop each other's build. CREATE and DROP INDEX CONCURRENTLY wait for transactions older than the statement,
+ * and there is no timeout here, so a long transaction on `listings` delays the migration for as long as it lasts.
  */
 return new class extends Migration
 {
