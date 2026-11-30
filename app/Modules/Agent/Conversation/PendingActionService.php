@@ -126,7 +126,10 @@ final class PendingActionService
                 return [$action, null];
             }
 
-            $listing = Listing::query()->withoutEmbedding()->find($listingId);
+            // Position 2 of the lock order (LeadLocks, ADR 0071), after the conversation row: the listing is locked for share before the
+            // question whether it is still active. `listings:mark-sold` locks it for update, so a confirmation either finishes before the
+            // listing is marked sold, and its lead is closed with the others, or waits and then finds the listing sold.
+            $listing = Listing::query()->withoutEmbedding()->sharedLock()->find($listingId);
             if ($listing === null || $listing->status !== ListingStatus::Active) {
                 $this->close($conversation, $action, PendingActionStatus::Failed, "The user confirmed the pending action {$action->type}, but listing {$listingId} is no longer available. No request was created.");
 

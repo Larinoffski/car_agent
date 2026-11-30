@@ -11,6 +11,7 @@ use App\Modules\Listings\Models\Listing;
 use App\Shared\Events\EventEnvelope;
 use App\Shared\Events\PoisonMessage;
 use Illuminate\Support\Facades\DB;
+use Illuminate\Support\Facades\Log;
 use Illuminate\Support\Facades\Mail;
 
 /**
@@ -45,8 +46,14 @@ class NotifyDealer
             }
 
             $seen = DB::table('processed_events')->where('consumer', self::CONSUMER)->where('event_id', $event->eventId)->exists();
+            if (! $seen && $lead->status === LeadStatus::Closed) {
+                // Closed by `listings:mark-sold` or `leads:close-stale` before this event was consumed: nobody is mailed about a closed
+                // lead. The event counts as handled (recorded below, acked by the caller); this line is the record of why.
+                Log::info('lead.created not delivered: the lead was closed before the event was consumed', ['lead_id' => $lead->id, 'event_id' => $event->eventId]);
+            }
             // A lead that is already `sent` was notified under another event id (a duplicated event row): no second mail either.
-            if (! $seen && $lead->status !== LeadStatus::Sent) {
+            // A `closed` lead is not mailed at all (above). Whoever locks the lead first decides: `sent` and `closed` exclude each other.
+            if (! $seen && $lead->status === LeadStatus::New) {
                 $listing = Listing::query()->withoutEmbedding()->findOrFail($lead->listing_id);
                 $dealer = Dealer::query()->findOrFail($listing->dealer_id);
                 Mail::to($dealer->email)->send(new LeadNotification($lead, $listing, $dealer));
