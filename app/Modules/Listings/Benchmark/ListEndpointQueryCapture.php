@@ -16,7 +16,11 @@ class ListEndpointQueryCapture
 {
     public function __construct(private readonly Kernel $kernel, private readonly DatabaseManager $db) {}
 
-    /** @param array<string, scalar> $query The first query the endpoint runs is the one that is returned. */
+    /**
+     * @param  array<string, scalar>  $query
+     *
+     * @throws RuntimeException when the request runs no query that targets `listings`, or more than one: the one to explain is then not known
+     */
     public function capture(string $uri, array $query): string
     {
         $request = Request::create($uri, 'GET', $query, server: ['HTTP_ACCEPT' => 'application/json']);
@@ -24,11 +28,20 @@ class ListEndpointQueryCapture
             $this->kernel->handle($request);
         });
 
-        $first = $log[0] ?? null;
-        if ($first === null) {
-            throw new RuntimeException("The request {$uri} ran no query (rejected parameters?): ".json_encode($query));
+        // Middleware or a limiter on the database cache store may run queries of their own before the controller does.
+        $candidates = array_values(array_filter(
+            array_column($log, 'query'),
+            static fn (string $sql): bool => preg_match('/\bfrom\s+"listings"/i', $sql) === 1,
+        ));
+
+        if (count($candidates) === 0) {
+            throw new RuntimeException("The request {$uri} ran no query that targets listings (rejected parameters?): ".json_encode($query));
         }
 
-        return $first['query'];
+        if (count($candidates) > 1) {
+            throw new RuntimeException("The request {$uri} ran more than one query that targets listings, so the one to explain is not known: ".json_encode($query));
+        }
+
+        return $candidates[0];
     }
 }
