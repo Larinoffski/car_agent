@@ -15,3 +15,6 @@ Schedule::command('conversations:purge --force')->daily();
 // The outbox relay for a stack without a long-running worker (ADR 0068): a run publishes what is due and exits. Two
 // runs at once are safe (FOR UPDATE SKIP LOCKED). Where `php artisan outbox:relay` runs as a service, this adds nothing but a safety net.
 Schedule::command('outbox:relay --once')->everyMinute();
+
+// Published outbox events and processed-event records older than outbox.retention_days (docs/events.md); --force as above.
+Schedule::command('events:prune --force')->daily();

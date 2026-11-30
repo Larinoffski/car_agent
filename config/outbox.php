@@ -17,6 +17,10 @@ return [
     // the relay skips it and logs it once at error level until `outbox:retry-failed` re-arms it.
     'backoff_base_seconds' => (int) env('OUTBOX_BACKOFF_BASE_SECONDS', 5),
     'backoff_max_seconds' => (int) env('OUTBOX_BACKOFF_MAX_SECONDS', 300),
+    // `events:prune` deletes published outbox events and processed-event records older than this. It must exceed the longest
+    // time a message can sit in the retry path or the dead-letter queue before a replay (docs/events.md).
+    'retention_days' => (int) env('EVENTS_RETENTION_DAYS', 30),
+
     'max_attempts' => (int) env('OUTBOX_MAX_ATTEMPTS', 10),
 
 ];
