@@ -164,3 +164,13 @@ it('keeps no trace context between two requests of one process', function () {
     $next = app(LlmTraceContext::class);
     expect($next->requestId)->toBeNull()->and($next->conversationId)->toBeNull()->and($next->deadline)->toBeNull()->and($next->purpose)->toBe('agent');
 });
+
+it('records only the class of a failure that is not an LlmException, never its message', function () {
+    $leak = 'POST https://api.example/v1/messages failed: {"text":"Anna Petrova, 12 Elm Street, anna.p@mail.example"}';
+    $inner = (new FakeLlmClient)->push(new RuntimeException($leak));
+
+    expect(fn () => tracing($inner)->chat(traceRequest()))->toThrow(RuntimeException::class);
+
+    $row = lastCall();
+    expect($row['error_class'])->toBe('RuntimeException')->and($row['error_message'])->toBeNull();
+});
