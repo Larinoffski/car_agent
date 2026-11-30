@@ -131,11 +131,12 @@ make rag-eval ARGS="--sweep=200:0,400:100,800:100"   # compare chunk sizes and o
 An agent loop answers a question by calling tools: `search_listings`, `get_listing`, `compare_listings`, `search_docs` and `create_dealer_lead`. The model decides which; the loop validates every call against the tool's JSON Schema, allows only the tools of the run, runs them, and ends on the model's structured `final_answer` (listing ids, citations, follow-up questions) after checking in code that every id and citation came from a tool result of that run. Limits (8 model calls, a token budget, a timeout) end a run with a stop cause and a fallback answer. Conversations are stored in PostgreSQL and continued by their id (`POST /api/v1/chat`). `create_dealer_lead` only proposes a request to a dealer: a lead is created only when the user confirms it with a call of their own, never because the model or a chat message says so. There is **no real model**: `LLM_PROVIDER=fake` (scripted turns, the default) or `rule_based`, a mock that picks tools by keywords and understands no language.
 
 ```sh
-make evals                                   # 23 cases on recorded model turns, real tools, real rows; a separate group, not part of make test
+make evals                                   # 44 cases on recorded model turns (and 3 for the answer judge), real tools, real rows; a separate group, not part of make test
+make usage                                   # model calls, errors, tokens, cost and latency by model and purpose
 make evals ARGS="--filter=step-limit"
 ```
 
-The evals check the loop, the tools, the validation, the limits and the grounding. They say nothing about how well a model chooses tools or answers. The loop, the tool contract, the trust boundary for tool output and the evals: [docs/agent.md](docs/agent.md).
+The evals check the loop, the tools, the validation, the limits and the grounding. They say nothing about how well a model chooses tools or answers. Every model call attempt is traced in the `llm_calls` table (no prompt or completion text), provider failures are retried and then fall back to one other model, a conversation has a cost ceiling (placeholder prices: no price list was consulted), and every `/api` response carries an `X-Request-Id`: [docs/observability.md](docs/observability.md). The loop, the tool contract, the trust boundary for tool output and the evals: [docs/agent.md](docs/agent.md).
 
 ### Trying the chat without a model
 
@@ -177,6 +178,7 @@ make test                          # all tests; the stack must be up
 make test ARGS="--filter=Health"   # tests matching a name
 make evals                         # the agent evals (a separate group; make test skips them)
 make smoke                         # GET /up through nginx must answer 200
+make usage                         # the report of the traced model calls (docs/observability.md)
 ```
 
 ```sh
