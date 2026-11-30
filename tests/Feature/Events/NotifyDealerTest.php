@@ -149,3 +149,21 @@ it('takes a lead from the outbox to the dealer: relay, then handler', function (
     Mail::assertSent(LeadNotification::class, 1);
     expect($published['event_id'])->toBe($eventId)->and($lead->fresh()?->status)->toBe(LeadStatus::Sent);
 });
+
+it('does not mail the dealer about a lead that was closed before the event was consumed, and records the event as handled', function () {
+    Mail::fake();
+    $log = captureLog();
+    [$lead] = leadForDealer();
+    $lead->status = LeadStatus::Closed;
+    $lead->save();
+    $event = leadCreatedEvent($lead);
+
+    app(NotifyDealer::class)->handle($event);
+
+    Mail::assertNothingSent();
+    $records = array_values(array_filter(capturedRecords($log), fn (array $r): bool => str_contains((string) $r['message'], 'closed')));
+    expect($lead->fresh()?->status)->toBe(LeadStatus::Closed)
+        ->and(DB::table('processed_events')->where(['consumer' => 'leads.notify_dealer', 'event_id' => $event->eventId])->count())->toBe(1)
+        ->and($records)->toHaveCount(1)
+        ->and(json_encode($records[0]))->toContain((string) $lead->id)->toContain($event->eventId)->not->toContain('jane.buyer');
+});
