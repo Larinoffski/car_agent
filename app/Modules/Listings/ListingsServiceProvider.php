@@ -10,8 +10,11 @@ use App\Modules\Listings\Console\VectorBenchmarkCommand;
 use App\Modules\Listings\Search\FullTextQuery;
 use App\Modules\Listings\Search\ListingFullTextSearch;
 use App\Modules\Listings\Search\ListingHybridSearch;
+use App\Modules\Listings\Search\ListingTranslationHitLoader;
+use App\Modules\Listings\Search\ListingTranslationSearch;
 use App\Shared\Embedding\QueryVector;
 use App\Shared\Search\PostgresRankedSearch;
+use App\Shared\Translation\Language;
 use App\Shared\VectorStore\VectorStore;
 use Illuminate\Contracts\Foundation\Application;
 use Illuminate\Support\ServiceProvider;
@@ -38,6 +41,19 @@ class ListingsServiceProvider extends ServiceProvider
                 config()->integer('search.hybrid.rrf_k'),
             ),
         );
+
+        // The same ranked search for a language other than English, with that language's full-text configuration.
+        $this->app->bind(ListingTranslationSearch::class, fn (Application $app): ListingTranslationSearch => new ListingTranslationSearch(
+            fn (Language $language): PostgresRankedSearch => new PostgresRankedSearch(
+                $app->make('db.connection'),
+                $app->make(VectorStore::class),
+                $app->make(QueryVector::class),
+                new FullTextQuery($language->textSearchConfig(), config()->string('search.fulltext.parser')),
+                config()->integer('search.hybrid.candidates'),
+                config()->integer('search.hybrid.rrf_k'),
+            ),
+            $app->make(ListingTranslationHitLoader::class),
+        ));
 
         $this->commands([SeedListingsCommand::class, EmbedListingsCommand::class, TranslateListingsCommand::class, VectorBenchmarkCommand::class, RetrievalEvalCommand::class]);
     }
