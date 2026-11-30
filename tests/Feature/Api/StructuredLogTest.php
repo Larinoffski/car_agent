@@ -141,3 +141,54 @@ it('selects the stderr formatter with LOG_FORMAT', function (string $format, ?st
     'json' => ['json', StructuredLogFormatter::class],
     'line' => ['line', null],
 ]);
+
+/**
+ * Evaluates config/logging.php with the given variables (null removes one) in every place Env reads from; the
+ * repository itself is immutable for a variable that the process already has (APP_ENV), so it is not used to set them.
+ *
+ * @param  array<string, string|null>  $env
+ */
+function stderrFormatterWith(array $env): ?string
+{
+    $saved = [];
+    foreach ($env as $name => $value) {
+        $saved[$name] = [$_SERVER[$name] ?? null, $_ENV[$name] ?? null, getenv($name)];
+        foreach (['_SERVER', '_ENV'] as $bag) {
+            if ($value === null) {
+                unset($GLOBALS[$bag][$name]);
+            } else {
+                $GLOBALS[$bag][$name] = $value;
+            }
+        }
+        putenv($value === null ? $name : "{$name}={$value}");
+    }
+    try {
+        $config = require config_path('logging.php');
+    } finally {
+        foreach ($saved as $name => [$server, $environment, $process]) {
+            foreach (['_SERVER' => $server, '_ENV' => $environment] as $bag => $old) {
+                if ($old === null) {
+                    unset($GLOBALS[$bag][$name]);
+                } else {
+                    $GLOBALS[$bag][$name] = $old;
+                }
+            }
+            putenv($process === false ? $name : "{$name}={$process}");
+        }
+    }
+
+    return $config['channels']['stderr']['formatter'];
+}
+
+it('defaults the stderr formatter by environment when LOG_FORMAT is unset', function (string $appEnv, ?string $expected) {
+    expect(stderrFormatterWith(['LOG_FORMAT' => null, 'APP_ENV' => $appEnv]))->toBe($expected);
+})->with([
+    'staging' => ['staging', StructuredLogFormatter::class],
+    'production' => ['production', StructuredLogFormatter::class],
+    'local' => ['local', null],
+]);
+
+it('fails loudly on an unknown LOG_FORMAT instead of silently using the line format', function () {
+    expect(fn () => stderrFormatterWith(['LOG_FORMAT' => 'jsno', 'APP_ENV' => 'production']))
+        ->toThrow(InvalidArgumentException::class, 'LOG_FORMAT must be one of: json, line (got "jsno")');
+});

@@ -7,8 +7,12 @@ use Monolog\Handler\SyslogUdpHandler;
 use Monolog\Processor\PsrLogMessageProcessor;
 
 // The format of the stderr channel (ADR 0073): LOG_FORMAT is `json` (one JSON object per line) or `line` (Monolog's
-// readable line). Unset, it is `json` in staging and production and `line` everywhere else.
+// readable line). Unset, it is `json` in staging and production and `line` everywhere else. Any other value is a
+// typo (`jsno`) that would silently give the readable format in production too, so it stops the application.
 $stderrFormat = env('LOG_FORMAT', in_array(env('APP_ENV'), ['staging', 'production'], true) ? 'json' : 'line');
+if (! in_array($stderrFormat, ['json', 'line'], true)) {
+    throw new InvalidArgumentException('LOG_FORMAT must be one of: json, line (got "'.(is_scalar($stderrFormat) ? $stderrFormat : gettype($stderrFormat)).'").');
+}
 
 return [
 
