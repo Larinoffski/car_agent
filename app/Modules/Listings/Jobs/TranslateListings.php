@@ -157,9 +157,11 @@ final class TranslateListings implements ShouldQueue
     private function write(array $toTranslate, array $translated, array $toEmbed, array $embedded, string $translatorModel, string $embedderModel, VectorStore $vectors, ListingTranslationText $texts, int $unchanged): TranslationBatchResult
     {
         $written = $reembedded = $empty = 0;
-        $rows = $this->translations(array_keys($toEmbed))->keyBy('listing_id');
+        $locked = $this->read(array_keys($toEmbed), lock: true);
+        // Read after the lock and for the locked listings only: another worker cannot write a translation of them now.
+        $rows = $this->translations(array_values(array_map(static fn (Listing $listing): int => $listing->id, $locked->all())))->keyBy('listing_id');
 
-        foreach ($this->read(array_keys($toEmbed), lock: true) as $listing) {
+        foreach ($locked as $listing) {
             $id = $listing->id;
             $row = $rows->get($id);
 
@@ -176,9 +178,8 @@ final class TranslateListings implements ShouldQueue
             }
 
             $vector = $embedded['vectors'][$id] ?? null;
-            $row->forceFill($vector === null
-                ? ['embedding_model' => null, 'embedding_hash' => null, 'embedded_at' => null]
-                : ['embedding_model' => $embedderModel, 'embedding_hash' => $toEmbed[$id]['hash'], 'embedded_at' => now()]);
+            // An all-zero vector is stored as no vector but with its hash, so that a later run sees it as current.
+            $row->forceFill(['embedding_model' => $embedderModel, 'embedding_hash' => $toEmbed[$id]['hash'], 'embedded_at' => now()]);
             $row->save();
 
             if ($vector === null) {
