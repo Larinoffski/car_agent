@@ -48,7 +48,16 @@ make usage ARGS="--conversation=<public id>"
 
 It prints, per model and purpose and in total: calls (attempts), errors and their share, input and output tokens, cost in micro-units, calls with an unknown price (not in the cost), the share of attempts on the fallback model, and the p50 and p95 latency (nearest rank, in milliseconds). The output depends only on the rows selected.
 
-USAGE_SAMPLE
+A real run on the local stack (one request through nginx with `LLM_PROVIDER=fake`, which answers a fixed text and reports no tokens; the price of `default` is a placeholder):
+
+```
++---------+---------+-------+--------+---------+--------------+---------------+--------------------+----------------+------------+--------+--------+
+| Model   | Purpose | Calls | Errors | Error % | Input tokens | Output tokens | Cost (micro-units) | Unpriced calls | Fallback % | p50 ms | p95 ms |
++---------+---------+-------+--------+---------+--------------+---------------+--------------------+----------------+------------+--------+--------+
+| default | agent   | 1     | 0      | 0.0     | 0            | 0             | 0                  | 0              | 0.0        | 0      | 0      |
+| total   |         | 1     | 0      | 0.0     | 0            | 0             | 0                  | 0              | 0.0        | 0      | 0      |
++---------+---------+-------+--------+---------+--------------+---------------+--------------------+----------------+------------+--------+--------+
+```
 
 ## Example queries
 
