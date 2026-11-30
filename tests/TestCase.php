@@ -2,12 +2,22 @@
 
 namespace Tests;
 
+use App\Shared\Llm\FakeLlmClock;
+use App\Shared\Llm\LlmClock;
 use Illuminate\Foundation\Testing\TestCase as BaseTestCase;
 use RuntimeException;
 
 abstract class TestCase extends BaseTestCase
 {
     private static ?string $appKey = null;
+
+    protected function setUp(): void
+    {
+        parent::setUp();
+
+        // No test waits for a retry: the clock of the retries is a fake that only records the sleeps (ADR 0065).
+        $this->app->scoped(LlmClock::class, FakeLlmClock::class);
+    }
 
     protected function refreshApplication(): void
     {

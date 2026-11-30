@@ -12,7 +12,14 @@ use App\Shared\Events\RabbitMqEventBus;
 use App\Shared\Llm\AnthropicLlmClient;
 use App\Shared\Llm\FakeLlmClient;
 use App\Shared\Llm\LlmClient;
+use App\Shared\Llm\LlmClock;
+use App\Shared\Llm\LlmPricing;
+use App\Shared\Llm\LlmRetrySettings;
+use App\Shared\Llm\LlmTraceContext;
 use App\Shared\Llm\OpenAiLlmClient;
+use App\Shared\Llm\ResilientLlmClient;
+use App\Shared\Llm\SystemLlmClock;
+use App\Shared\Llm\TracingLlmClient;
 use App\Shared\Search\ElasticsearchScoutEngine;
 use App\Shared\Translation\GlossaryTranslator;
 use App\Shared\Translation\LlmTranslator;
@@ -67,16 +74,32 @@ class SharedServiceProvider extends ServiceProvider
         // Laravel (and Octane, after every request) flushes scoped instances; a singleton would leak the state
         // from one request into the next in a long-lived worker. The stubs hold no state.
         $this->app->scoped(FakeLlmClient::class);
-        $this->app->scoped(LlmClient::class, fn (Application $app): LlmClient => match (self::setting('llm.provider')) {
-            'fake' => $app->make(FakeLlmClient::class),
-            // A mock for trying the chat by hand without a provider key; see its class and ADR 0059.
-            'rule_based' => $app->environment('production')
-                ? throw new LogicException('LLM_PROVIDER=rule_based is a mock and must not run in production; choose a real provider.')
-                : new RuleBasedLlmClient,
-            'anthropic' => new AnthropicLlmClient,
-            'openai' => new OpenAiLlmClient,
-            default => self::unknown('LLM_PROVIDER'),
-        });
+        // The trace context is per request too: who asked, for which conversation, the attempt number (ADR 0064).
+        $this->app->scoped(LlmTraceContext::class);
+        // Every implementation is wrapped in the tracing decorator, so the fake and the stand-in are traced like a real
+        // one, and the tracing one in the resilient decorator, so every retry is traced (ADR 0064, ADR 0065).
+        $this->app->singleton(LlmClock::class, SystemLlmClock::class);
+        $this->app->scoped(LlmClient::class, fn (Application $app): LlmClient => new ResilientLlmClient(
+            new TracingLlmClient(
+                match (self::setting('llm.provider')) {
+                    'fake' => $app->make(FakeLlmClient::class),
+                    // A mock for trying the chat by hand without a provider key; see its class and ADR 0059.
+                    'rule_based' => $app->environment('production')
+                        ? throw new LogicException('LLM_PROVIDER=rule_based is a mock and must not run in production; choose a real provider.')
+                        : new RuleBasedLlmClient,
+                    'anthropic' => new AnthropicLlmClient,
+                    'openai' => new OpenAiLlmClient,
+                    default => self::unknown('LLM_PROVIDER'),
+                },
+                new LlmPricing(self::prices()),
+                $app->make(LlmTraceContext::class),
+                $app->make(LoggerInterface::class),
+                self::setting('llm.provider'),
+            ),
+            $app->make(LlmClock::class),
+            $app->make(LlmTraceContext::class),
+            LlmRetrySettings::fromConfig(),
+        ));
 
         // Scoped: the RabbitMQ bus holds an open connection, which must not outlive a request in a worker.
         $this->app->scoped(EventBus::class, fn (Application $app): EventBus => match (self::setting('eventbus.driver')) {
@@ -101,6 +124,15 @@ class SharedServiceProvider extends ServiceProvider
     private static function unknown(string $variable): never
     {
         throw new InvalidArgumentException("Unknown value of {$variable}; see ADR 0022 for the options.");
+    }
+
+    /**
+     * @return array<string, array{input: int, output: int}>
+     */
+    private static function prices(): array
+    {
+        /** @var array<string, array{input: int, output: int}> */
+        return config('llm.prices');
     }
 
     /**
