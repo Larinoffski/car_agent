@@ -37,7 +37,8 @@ class PurgeConversationsCommand extends Command
 
         // The traces of model calls hold no text, only metadata and cost, and have a retention of their own. Their link to a
         // purged conversation is cleared by the foreign key; the rows stay until they are older than `llm.retention.trace_days`.
-        $traceDays = config()->integer('llm.retention.trace_days');
+        // The cost ceiling of a conversation reads its traces (ADR 0066), so they are never kept for less than the conversations: a shorter setting is raised.
+        $traceDays = max(config()->integer('llm.retention.trace_days'), config()->integer('agent.retention.conversation_days'), $days);
         $traces = DB::table('llm_calls')->where('created_at', '<', now()->subDays($traceDays))->delete();
 
         $this->info("Deleted {$deleted} conversations not used for {$days} days.");

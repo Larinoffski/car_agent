@@ -131,3 +131,23 @@ it('does not touch the traces when it refuses to run', function () {
 
     expect(DB::table('llm_calls')->count())->toBe(1);
 });
+
+it('never keeps traces for less than the conversations it keeps: a shorter trace retention is raised to the conversation retention', function () {
+    config(['llm.retention.trace_days' => 5, 'agent.retention.conversation_days' => 30]);
+    traceDaysAgo(20);
+    traceDaysAgo(40);
+
+    $this->artisan('conversations:purge')->expectsOutputToContain('older than 30 days')->assertSuccessful();
+
+    expect(DB::table('llm_calls')->count())->toBe(1)
+        ->and(now()->diffInDays(DB::table('llm_calls')->value('created_at'), true))->toBeLessThan(30);
+});
+
+it('does not delete the traces of the conversations a longer --days keeps', function () {
+    config(['llm.retention.trace_days' => 5, 'agent.retention.conversation_days' => 30]);
+    traceDaysAgo(80);
+
+    $this->artisan('conversations:purge --days=100')->expectsOutputToContain('older than 100 days')->assertSuccessful();
+
+    expect(DB::table('llm_calls')->count())->toBe(1);
+});
