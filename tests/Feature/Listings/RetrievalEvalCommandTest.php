@@ -1,6 +1,7 @@
 <?php
 
 use App\Modules\Listings\Models\Listing;
+use App\Shared\Translation\Language;
 
 // runEmbed() comes from EmbedListingsJobTest.php.
 
@@ -60,4 +61,43 @@ it('fails on a malformed golden set, an unknown mode and a bad number', function
     'bad k' => [['--rrf-k' => '0']],
     'bad candidates' => [['--candidates' => 'many']],
     'missing file' => [['--file' => '/nonexistent.json']],
+]);
+
+// translatedListing() comes from TranslatedSearchTest.php.
+
+it('measures a French golden set on the French index and, as a baseline, on the English index', function () {
+    $listing = translatedListing('Heated seats and a backup camera.', ['make' => 'Zephyr'], [Language::Fr]);
+    Listing::factory()->create(['description' => 'Nothing here.']);
+
+    $path = evalFile([evalQuery('kw-camera', 'keyword', 'caméra de recul', [['column' => 'make', 'in' => ['Zephyr']]])]);
+
+    $this->artisan('listings:retrieval-eval', ['--lang' => 'fr', '--file' => $path, '--no-latency' => true, '--modes' => 'fulltext'])
+        ->expectsOutputToContain('## French queries, French index')
+        ->expectsOutputToContain('| fulltext | keyword | 1 | 0 | 1.000 | 1.000 | 1.000 |')
+        ->expectsOutputToContain('## French queries, English index (cross-language baseline)')
+        ->expectsOutputToContain('| fulltext | keyword | 1 | 1 | 0.000 | 0.000 | 0.000 |')
+        ->expectsOutputToContain('Active listings without a French translation: 1 of 2.')
+        ->assertSuccessful();
+
+    expect($listing->id)->toBeInt();
+});
+
+it('prints the English table as before for --lang=en', function () {
+    $listing = Listing::factory()->create(['title' => 'Car', 'make' => 'Zephyr', 'model' => 'Quasar', 'description' => 'zephyr quasar']);
+    runEmbed([$listing->id]);
+    $path = evalFile([evalQuery('kw-zephyr', 'keyword', 'zephyr quasar', [['column' => 'make', 'in' => ['Zephyr']]])]);
+
+    $this->artisan('listings:retrieval-eval', ['--lang' => 'en', '--file' => $path, '--no-latency' => true, '--modes' => 'fulltext'])
+        ->expectsOutputToContain('| fulltext | keyword | 1 | 0 | 1.000 | 1.000 | 1.000 |')
+        ->doesntExpectOutputToContain('##')
+        ->assertSuccessful();
+});
+
+it('fails on an unknown language, and on --file together with --lang=all', function (array $options) {
+    $path = evalFile([evalQuery('kw-ok', 'keyword', 'zephyr', [['column' => 'make', 'in' => ['Toyota']]])]);
+
+    $this->artisan('listings:retrieval-eval', ['--file' => $path, ...$options])->assertFailed();
+})->with([
+    'unknown language' => [['--lang' => 'de']],
+    'file with all' => [['--lang' => 'all']],
 ]);

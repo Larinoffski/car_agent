@@ -65,3 +65,34 @@ it('rejects a duplicate id, an empty set and a file that is not JSON', function 
         })->toThrow(InvalidArgumentException::class, 'JSON')
         ->and(fn () => GoldenSet::load('/nonexistent/golden.json'))->toThrow(InvalidArgumentException::class, 'read');
 });
+
+it('loads a committed golden set per target language: at least 25 queries in the four classes', function (string $file) {
+    $set = GoldenSet::load(dirname(__DIR__, 3)."/resources/retrieval/{$file}");
+    $classes = array_count_values(array_map(fn ($q) => $q->class, $set->queries));
+
+    expect(count($set->queries))->toBeGreaterThanOrEqual(25)
+        ->and(array_keys($classes))->toEqualCanonicalizing(['keyword', 'attribute_feature', 'paraphrase', 'filtered']);
+})->with(['golden-queries-fr.json', 'golden-queries-es.json']);
+
+it('reuses the relevance rules and filters of the English set, so relevance does not depend on the language', function (string $file) {
+    $english = [];
+    foreach (GoldenSet::load(dirname(__DIR__, 3).'/resources/retrieval/golden-queries.json')->queries as $query) {
+        $english[$query->id] = $query;
+    }
+
+    foreach (GoldenSet::load(dirname(__DIR__, 3)."/resources/retrieval/{$file}")->queries as $query) {
+        expect($english)->toHaveKey($query->id)
+            ->and($query->class)->toBe($english[$query->id]->class)
+            ->and($query->filters)->toBe($english[$query->id]->filters)
+            ->and($query->rules)->toEqual($english[$query->id]->rules);
+    }
+})->with(['golden-queries-fr.json', 'golden-queries-es.json']);
+
+it('has the same queries in the French and the Spanish set, written in each language', function () {
+    $fr = GoldenSet::load(dirname(__DIR__, 3).'/resources/retrieval/golden-queries-fr.json')->queries;
+    $es = GoldenSet::load(dirname(__DIR__, 3).'/resources/retrieval/golden-queries-es.json')->queries;
+
+    expect(array_map(fn ($q) => $q->id, $fr))->toBe(array_map(fn ($q) => $q->id, $es))
+        // At least the paraphrases and the attribute queries are worded differently.
+        ->and(count(array_filter($fr, fn ($q, $i) => $q->query !== $es[$i]->query, ARRAY_FILTER_USE_BOTH)))->toBeGreaterThan(25);
+});
