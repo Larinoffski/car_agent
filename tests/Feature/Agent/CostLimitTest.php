@@ -19,6 +19,7 @@ use Illuminate\Support\Facades\DB;
 
 require_once __DIR__.'/Helpers.php';
 require_once __DIR__.'/ConversationHelpers.php';
+require_once __DIR__.'/../Shared/LogCapture.php';
 
 // The prices of config/llm.php are placeholders. A call of the scripted helpers (10 input, 5 output tokens, the model
 // `fake-model`) costs 10 * 3 + 5 * 15 = 105 micro-units.
@@ -163,4 +164,16 @@ it('keeps the cost of a run that threw', function () {
     expect($thrown)->toBeInstanceOf(RuntimeException::class)
         ->and(DB::table('llm_calls')->count())->toBe(2)
         ->and((int) DB::table('llm_calls')->sum('cost_micros'))->toBe(210);
+});
+
+it('does not report the refusal as an error: it is an expected 403', function () {
+    config(['llm.limits.conversation_cost_micros' => 1000]);
+    app(FakeLlmClient::class)->push(scriptedFinal('First.'));
+    $id = $this->postJson('/api/v1/chat', ['message' => 'hi'])->assertOk()->json('conversation_id');
+    seedSpend(Conversation::byPublicId($id), 1000);
+    $log = captureLog();
+
+    $this->postJson('/api/v1/chat', ['message' => 'more', 'conversation_id' => $id])->assertForbidden();
+
+    expect((string) file_get_contents($log))->not->toContain('ConversationCostLimitReached')->not->toContain('cost limit');
 });
