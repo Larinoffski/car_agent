@@ -15,8 +15,8 @@ Every environment writes logs to stderr (`LOG_CHANNEL=stderr`, ADR 0022). The re
 ## Decision
 
 - The `stderr` channel in `config/logging.php` takes its formatter from one variable, `LOG_FORMAT`: `json` or `line`. Unset, it is `json` when `APP_ENV` is `staging` or `production` and `line` in every other environment. The committed environment files are not changed (ADR 0003): the default lives in the config file, and a developer overrides it for one process with the variable.
-- `json` uses `App\Shared\Logging\StructuredLogFormatter`: one object per line with `timestamp`, `level`, `message`, `environment`; `request_id` and `conversation_id` at the top level when the context has them; `context` and `extra` for the rest; an exception as an `exception` object with class, message, code, file (with the line) and a `trace` list.
-- The conversation's public id is put into the log context where a conversation is looked up or created (`Conversation::byPublicId`, `Conversation::lockedByPublicId`, `ConversationService::turn`). The Context facade is bound scoped, so Octane drops it after each request; nothing is stored in a singleton or a static property.
+- `json` uses `App\Shared\Logging\StructuredLogFormatter`: one object per line with `timestamp`, `level`, `message`, `environment`; `request_id` and `conversation_id` (a hash of the conversation's public id, see below) at the top level when the context has them; `context` and `extra` for the rest; an exception as an `exception` object with class, message, code, file (with the line) and a `trace` list.
+- A correlation value for the conversation is put into the log context under `conversation_id` where a conversation is looked up or created (`Conversation::byPublicId`, `Conversation::lockedByPublicId`, `ConversationService::turn`). It is the first 16 hex characters of `hash('sha256', <public id>)`, computed in one place, `Conversation::logId()`. The public id itself never enters the context: the context is written into every log line and dehydrated into queued job payloads and `failed_jobs`, and the public id is the conversation's only credential (ADR 0057). Support derives the value from a public id to search the logs: `printf '%s' <public id> | sha256sum | cut -c1-16`. The Context facade is bound scoped, so Octane drops it after each request; nothing is stored in a singleton or a static property.
 - Personal data stays out of the context: only ids are added. Message text, contact details and tool input are not logged (ADR 0064 and its tests); a test checks that contact details of a chat message appear in no line of the request.
 
 ## Alternatives considered
@@ -27,6 +27,6 @@ Every environment writes logs to stderr (`LOG_CHANNEL=stderr`, ADR 0022). The re
 
 ## Consequences
 
-- The conversation's public id is its only credential (ADR 0057), and it now appears in the logs. Whoever can read the logs can read the conversations of the requests logged. The log store must be access-controlled like the database, and its retention should not exceed the conversation retention (30 days, `conversations:purge`). This is a cost of the decision, not a mitigation of it.
+- Log readers (a wider group than the users of the chat API) cannot read or continue a conversation from the logs: the value is a one-way hash. The cost is that a lookup needs the public id first, hashed as above; a log line cannot be turned back into a conversation. 64 bits are enough to correlate lines of one conversation, not to be treated as a unique key.
 - An artisan run that works per conversation does not set the field unless it goes through `Conversation::byPublicId`; none of the current commands does.
 - `LOG_STDERR_FORMATTER` of Laravel's stock config is no longer read.

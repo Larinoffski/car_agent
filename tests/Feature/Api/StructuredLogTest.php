@@ -90,11 +90,22 @@ it('stamps every record of a chat request with the request id and the conversati
     $second = array_values(array_filter($records, static fn (array $r): bool => ($r['request_id'] ?? null) === 'chat-2'));
     expect($second)->not->toBeEmpty();
     foreach ($second as $record) {
-        expect($record['conversation_id'])->toBe($id);
+        expect($record['conversation_id'])->toBe(substr(hash('sha256', $id), 0, 16));
     }
     expect($records)->not->toBeEmpty();
     $raw = (string) file_get_contents($path);
     expect($raw)->not->toContain('jane.buyer')->not->toContain('Jane Buyer')->not->toContain('555');
+});
+
+it('never lets the conversation public id into a log line or a queued job payload', function () {
+    $path = structuredLog();
+    app(FakeLlmClient::class)->push(scriptedFinal('Hello.'));
+    $id = $this->postJson('/api/v1/chat', ['message' => 'Hi'])->assertOk()->json('conversation_id');
+    $this->getJson("/api/v1/chat/{$id}")->assertOk();
+
+    expect((string) file_get_contents($path))->not->toContain($id)->toContain(substr(hash('sha256', $id), 0, 16));
+    // What a dispatched job would carry (`Context::dehydrate()` feeds the queue payload and so `failed_jobs`).
+    expect(json_encode(Context::dehydrate()))->not->toContain($id)->toContain(substr(hash('sha256', $id), 0, 16));
 });
 
 it('carries no conversation id in a record written outside a request', function () {
