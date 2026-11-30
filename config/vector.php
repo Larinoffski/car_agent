@@ -13,6 +13,7 @@ return [
     */
     'collections' => [
         'listings' => ['table' => 'listings', 'key' => 'id', 'column' => 'embedding'],
+        'listing_translations' => ['table' => 'listing_translations', 'key' => 'id', 'column' => 'embedding'],
         'document_chunks' => ['table' => 'document_chunks', 'key' => 'id', 'column' => 'embedding'],
     ],
 

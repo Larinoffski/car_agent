@@ -12,6 +12,7 @@ use Illuminate\Database\Eloquent\Builder;
 use Illuminate\Database\Eloquent\Factories\HasFactory;
 use Illuminate\Database\Eloquent\Model;
 use Illuminate\Database\Eloquent\Relations\BelongsTo;
+use Illuminate\Database\Eloquent\Relations\HasMany;
 
 /**
  * @property int $id
@@ -73,6 +74,12 @@ class Listing extends Model
     public function scopeWithoutEmbedding(Builder $query): void
     {
         $query->select(self::COLUMNS_WITHOUT_EMBEDDING);
+    }
+
+    /** @return HasMany<ListingTranslation, $this> */
+    public function translations(): HasMany
+    {
+        return $this->hasMany(ListingTranslation::class);
     }
 
     /** @return BelongsTo<Dealer, $this> */
