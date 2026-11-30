@@ -53,7 +53,7 @@ it('writes one JSON object per line with timestamp, level, message and environme
         ->and($records[0])->not->toHaveKey('request_id')->not->toHaveKey('conversation_id');
 });
 
-it('writes an exception as class, message and trace in fields, on one line', function () {
+it('writes an exception as class, class-only message and trace in fields, on one line', function () {
     $path = structuredLog();
 
     Log::error('It failed.', ['exception' => new RuntimeException("first line\nsecond line")]);
@@ -61,7 +61,7 @@ it('writes an exception as class, message and trace in fields, on one line', fun
     expect(substr_count((string) file_get_contents($path), "\n"))->toBe(1);
     $exception = structuredRecords($path)[0]['exception'];
     expect($exception['class'])->toBe(RuntimeException::class)
-        ->and($exception['message'])->toBe("first line\nsecond line")
+        ->and($exception['message'])->toBe('RuntimeException')
         ->and($exception['trace'])->toBeArray()->not->toBeEmpty();
 });
 
