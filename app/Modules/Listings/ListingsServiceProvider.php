@@ -5,6 +5,7 @@ namespace App\Modules\Listings;
 use App\Modules\Listings\Console\EmbedListingsCommand;
 use App\Modules\Listings\Console\RetrievalEvalCommand;
 use App\Modules\Listings\Console\SeedListingsCommand;
+use App\Modules\Listings\Console\TranslateListingsCommand;
 use App\Modules\Listings\Console\VectorBenchmarkCommand;
 use App\Modules\Listings\Search\FullTextQuery;
 use App\Modules\Listings\Search\ListingFullTextSearch;
@@ -38,6 +39,6 @@ class ListingsServiceProvider extends ServiceProvider
             ),
         );
 
-        $this->commands([SeedListingsCommand::class, EmbedListingsCommand::class, VectorBenchmarkCommand::class, RetrievalEvalCommand::class]);
+        $this->commands([SeedListingsCommand::class, EmbedListingsCommand::class, TranslateListingsCommand::class, VectorBenchmarkCommand::class, RetrievalEvalCommand::class]);
     }
 }
