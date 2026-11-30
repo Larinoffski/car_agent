@@ -20,7 +20,7 @@ final readonly class LlmPricing
         return isset($this->prices[$model]);
     }
 
-    /** @return int|null Micro-units; null when the model has no price. */
+    /** @return int|null Micro-units; null when the model has no price, or when the arithmetic would overflow an integer (an absurd token count). */
     public function cost(string $model, Usage $usage): ?int
     {
         $price = $this->prices[$model] ?? null;
@@ -28,6 +28,23 @@ final readonly class LlmPricing
             return null;
         }
 
-        return intdiv($usage->inputTokens * $price['input'] + $usage->outputTokens * $price['output'] + intdiv(self::PER, 2), self::PER);
+        $input = self::product($usage->inputTokens, $price['input']);
+        $output = self::product($usage->outputTokens, $price['output']);
+        $half = intdiv(self::PER, 2);
+        if ($input === null || $output === null || $input > PHP_INT_MAX - $output - $half) {
+            return null;
+        }
+
+        return intdiv($input + $output + $half, self::PER);
+    }
+
+    /** @return int|null Null when `$a * $b` does not fit an integer; both are non-negative. */
+    private static function product(int $a, int $b): ?int
+    {
+        if ($a < 0 || $b < 0) {
+            return null;
+        }
+
+        return $a === 0 || $b <= intdiv(PHP_INT_MAX, $a) ? $a * $b : null;
     }
 }
