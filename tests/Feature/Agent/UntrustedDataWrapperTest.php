@@ -12,6 +12,7 @@ use App\Modules\Listings\Enums\FuelType;
 use App\Modules\Listings\Enums\ListingStatus;
 use App\Modules\Listings\Enums\Transmission;
 use App\Modules\Listings\Models\Dealer;
+use App\Shared\Translation\Language;
 
 require_once __DIR__.'/Helpers.php';
 
@@ -34,6 +35,7 @@ function constantStringFields(): array
         'transmission' => $oneOf(Transmission::cases()),
         'fuel_type' => $oneOf(FuelType::cases()),
         'status' => $oneOf(ListingStatus::cases()),
+        'language' => $oneOf(Language::cases()),
         'topic' => $oneOf(DocumentTopic::cases()),
         'content_hash' => '/^[0-9a-f]{64}$/',
         // The names of the compared attributes, fixed in CompareListingsTool.

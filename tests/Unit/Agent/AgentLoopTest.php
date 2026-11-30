@@ -23,6 +23,7 @@ use App\Shared\Llm\TextBlock;
 use App\Shared\Llm\ToolResultBlock;
 use App\Shared\Llm\ToolUseBlock;
 use App\Shared\Llm\Usage;
+use App\Shared\Translation\Language;
 
 require_once __DIR__.'/Helpers.php';
 
@@ -509,4 +510,24 @@ it('logs one summary line per run', function () {
     $summary = array_values(array_filter($logger->records, fn (array $r): bool => $r['message'] === 'Agent run finished.'));
     expect($summary)->toHaveCount(1)
         ->and($summary[0]['context'])->toMatchArray(['stop_cause' => 'completed', 'steps' => 1, 'prompt_version' => SystemPrompt::VERSION]);
+});
+
+it('writes the fallback answer in the language of the question', function (string $question, string $expected) {
+    $llm = (new FakeLlmClient)->push(textTurn('   '));
+
+    $result = loopFor($llm, [new StubTool])->run($question, [], ['stub']);
+
+    expect($result->answer->answer)->toBe($expected);
+})->with([
+    'English' => ['Find me a sedan', AgentLoop::FALLBACK_ANSWER],
+    'French' => ['Je cherche une berline avec un toit ouvrant', "Désolé, je n'ai pas pu terminer la réponse à cette demande. Réessayez ou reformulez votre question."],
+    'Spanish' => ['Busco un sedán con techo solar', 'Lo siento, no pude terminar de responder a esta solicitud. Inténtalo de nuevo o formula la pregunta de otra manera.'],
+    'unsure' => ['Toyota', AgentLoop::FALLBACK_ANSWER],
+]);
+
+it('knows every fallback answer, so that a check for the fallback covers all languages', function () {
+    expect(AgentLoop::isFallbackAnswer(AgentLoop::FALLBACK_ANSWER))->toBeTrue()
+        ->and(AgentLoop::isFallbackAnswer(AgentLoop::fallbackAnswer(Language::Fr)))->toBeTrue()
+        ->and(AgentLoop::isFallbackAnswer(AgentLoop::fallbackAnswer(Language::Es)))->toBeTrue()
+        ->and(AgentLoop::isFallbackAnswer('Here is your car.'))->toBeFalse();
 });

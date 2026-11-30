@@ -10,6 +10,10 @@ use App\Modules\Listings\Enums\FuelType;
 use App\Modules\Listings\Enums\Transmission;
 use App\Modules\Listings\Models\Dealer;
 use App\Modules\Listings\Models\Listing;
+use App\Modules\Listings\Models\ListingTranslation;
+use App\Modules\Listings\Translation\ListingTranslationText;
+use App\Shared\Translation\Language;
+use App\Shared\Translation\Translator;
 
 /**
  * Writes the records the eval cases name, so that the tools run against real rows and the expected ids are real. Call
@@ -44,7 +48,31 @@ final class EvalWorldSeeder
             'financing' => self::document($harbour, DocumentTopic::Financing, 'Financing options', 'Financing: Harbour Auto offers loans from 4.9 percent for up to 72 months, with no penalty for paying the loan off early.'),
         ];
 
+        self::translate(array_values($listings));
+
         return new EvalWorld($listings, $documents);
+    }
+
+    /**
+     * The French and Spanish translation of every listing, by the default (glossary) translator, so that the agent's
+     * searches in those languages have rows to find. No embeddings, as for the listings.
+     *
+     * @param  list<int>  $ids
+     */
+    private static function translate(array $ids): void
+    {
+        $translator = app(Translator::class);
+        $texts = new ListingTranslationText;
+
+        foreach (Language::targets() as $language) {
+            foreach (Listing::query()->whereIn('id', $ids)->get() as $listing) {
+                [$title, $description] = $translator->translate([$listing->title, $listing->description], Language::En, $language);
+                ListingTranslation::query()->create([
+                    'listing_id' => $listing->id, 'language' => $language->value, 'title' => $title, 'description' => $description,
+                    'source_hash' => $texts->sourceHash($translator->model($language), $listing), 'translator_model' => $translator->model($language),
+                ]);
+            }
+        }
     }
 
     private static function listing(Dealer $dealer, string $title, string $make, string $model, int $year, int $mileage, int $price, BodyType $body, Transmission $transmission, FuelType $fuel, string $description): int

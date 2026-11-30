@@ -6,6 +6,7 @@ use App\Modules\Agent\Answer\FinalAnswer;
 use App\Modules\Agent\Answer\FinalAnswerSchema;
 use App\Modules\Agent\Answer\Grounding;
 use App\Modules\Agent\Answer\PriorGrounding;
+use App\Modules\Agent\Language\LanguageDetector;
 use App\Modules\Agent\Tools\InputValidator;
 use App\Modules\Agent\Tools\ToolExecutor;
 use App\Modules\Agent\Tools\ToolRegistry;
@@ -19,6 +20,7 @@ use App\Shared\Llm\StopReason;
 use App\Shared\Llm\TextBlock;
 use App\Shared\Llm\ToolResultBlock;
 use App\Shared\Llm\ToolUseBlock;
+use App\Shared\Translation\Language;
 use Psr\Log\LoggerInterface;
 use Throwable;
 
@@ -38,6 +40,25 @@ use Throwable;
 final readonly class AgentLoop
 {
     public const string FALLBACK_ANSWER = 'Sorry, I could not finish answering this request. Please try again, or ask in other words.';
+
+    private const string FALLBACK_ANSWER_FR = "Désolé, je n'ai pas pu terminer la réponse à cette demande. Réessayez ou reformulez votre question.";
+
+    private const string FALLBACK_ANSWER_ES = 'Lo siento, no pude terminar de responder a esta solicitud. Inténtalo de nuevo o formula la pregunta de otra manera.';
+
+    /** The fallback answer in a language: fixed text, the one thing the code writes in the user's language (the model writes the rest). */
+    public static function fallbackAnswer(Language $language): string
+    {
+        return match ($language) {
+            Language::En => self::FALLBACK_ANSWER,
+            Language::Fr => self::FALLBACK_ANSWER_FR,
+            Language::Es => self::FALLBACK_ANSWER_ES,
+        };
+    }
+
+    public static function isFallbackAnswer(string $answer): bool
+    {
+        return in_array($answer, array_map(self::fallbackAnswer(...), Language::cases()), true);
+    }
 
     public function __construct(
         private LlmClient $llm,
@@ -60,7 +81,8 @@ final readonly class AgentLoop
         $allowedTools = array_values(array_unique($allowedTools));
         $tools = [...$this->registry->definitions($allowedTools), FinalAnswerSchema::definition()];
         $system = $this->prompt->render();
-        $run = new RunState($history);
+        // The language of the user's message picks the language of the fallback answer (a heuristic, see LanguageDetector).
+        $run = new RunState($history, LanguageDetector::detect($userMessage));
         $run->add(new Message(Role::User, [new TextBlock($userMessage)]));
 
         while (true) {
@@ -196,7 +218,7 @@ final readonly class AgentLoop
             )));
         }
 
-        return $this->finished($run, $cause, new FinalAnswer(self::FALLBACK_ANSWER), []);
+        return $this->finished($run, $cause, new FinalAnswer(self::fallbackAnswer($run->language)), []);
     }
 
     /** @param  list<string>  $violations */

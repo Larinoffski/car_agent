@@ -116,7 +116,7 @@ it('gets the listing when the message is a bare id', function (string $text) {
 it('searches the listings with the text of the user for anything else, in any language', function (string $text) {
     $use = rbAsk($text);
 
-    expect($use->name)->toBe('search_listings')->and($use->input)->toBe(['query' => $text]);
+    expect($use->name)->toBe('search_listings')->and($use->input['query'])->toBe($text);
 })->with(['english' => 'family SUV with all-wheel drive', 'not english' => 'voiture familiale à traction intégrale', 'a confirmation' => 'yes, confirm']);
 
 it('cuts the query to what the tool accepts', function () {
@@ -212,4 +212,10 @@ it('gives its final answer an id that no earlier tool use of the conversation ha
     $response = rbAnswerAfter([['rule_based_1', json_encode(['results' => []]), false]]);
 
     expect($response->content[0]->id)->toBe('rule_based_2');
+});
+
+it('passes the language of a French or Spanish question on to search_listings, and leaves English as it was', function () {
+    expect(rbAsk('Je cherche une berline avec sièges chauffants')->input)->toBe(['query' => 'Je cherche une berline avec sièges chauffants', 'language' => 'fr'])
+        ->and(rbAsk('Busco un sedán con asientos calefactados')->input)->toBe(['query' => 'Busco un sedán con asientos calefactados', 'language' => 'es'])
+        ->and(rbAsk('I want a sedan with heated seats')->input)->toBe(['query' => 'I want a sedan with heated seats']);
 });

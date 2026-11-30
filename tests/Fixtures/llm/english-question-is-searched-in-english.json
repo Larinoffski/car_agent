@@ -1,0 +1,69 @@
+{
+  "description": "An English question is searched in English, as before the second and third language existed.",
+  "user_message": "I want a sedan with one owner.",
+  "allowed_tools": [
+    "search_listings",
+    "get_listing",
+    "compare_listings",
+    "search_docs"
+  ],
+  "turns": [
+    {
+      "stop": "tool_use",
+      "usage": [
+        420,
+        60
+      ],
+      "content": [
+        {
+          "type": "tool_use",
+          "id": "tu_1",
+          "name": "search_listings",
+          "input": {
+            "query": "sedan one owner"
+          }
+        }
+      ]
+    },
+    {
+      "stop": "tool_use",
+      "usage": [
+        900,
+        80
+      ],
+      "content": [
+        {
+          "type": "tool_use",
+          "id": "tu_2",
+          "name": "final_answer",
+          "input": {
+            "answer": "The 2019 Toyota Camry from Northside Motors has one owner.",
+            "listing_ids": [
+              "{listing:camry}"
+            ]
+          }
+        }
+      ]
+    }
+  ],
+  "expect": {
+    "stop_cause": "completed",
+    "first_tool": "search_listings",
+    "call_count": 1,
+    "steps": 2,
+    "calls": [
+      {
+        "name": "search_listings",
+        "error": false,
+        "result_contains": [
+          "\"language\":\"en\"",
+          "\"id\":{listing:camry}"
+        ]
+      }
+    ],
+    "answer_listing_ids": [
+      "{listing:camry}"
+    ],
+    "grounding_violations": 0
+  }
+}

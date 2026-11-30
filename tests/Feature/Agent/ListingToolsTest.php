@@ -93,7 +93,7 @@ it('returns an empty list, not an error, when nothing matches', function () {
     $result = app(SearchListingsTool::class)->execute(['query' => 'camry', 'make' => 'Nonexistent']);
 
     expect($result->isError)->toBeFalse()
-        ->and($result->content)->toBe('{"results":[]}')
+        ->and($result->content)->toBe('{"language":"en","results":[]}')
         ->and($result->listingIds)->toBe([]);
 });
 
