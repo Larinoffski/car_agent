@@ -50,6 +50,14 @@ final class GlossaryTranslator implements Translator
                 throw new InvalidArgumentException("Cannot read the glossary [{$path}]: it needs an object [entries] of strings.");
             }
 
+            // A key other than its own normal form can never match. It also covers a duplicate after normalisation:
+            // JSON keys are unique as written, so two spellings of one key cannot both be normalised.
+            foreach (array_keys($entries) as $key) {
+                if ($key !== self::normalise((string) $key)) {
+                    throw new InvalidArgumentException("The glossary [{$path}] has a key that is not normalised (lowercase, single spaces): [{$key}].");
+                }
+            }
+
             /** @var array<string, string> $entries */
             $glossaries[$code] = $entries;
         }
@@ -184,7 +192,12 @@ final class GlossaryTranslator implements Translator
     /** Lowercase, whitespace collapsed to one space: the form of a glossary key. */
     private function key(string $source): string
     {
-        return mb_strtolower((string) preg_replace('/\s+/', ' ', $source));
+        return self::normalise($source);
+    }
+
+    private static function normalise(string $source): string
+    {
+        return trim(mb_strtolower((string) preg_replace('/\s+/', ' ', $source)));
     }
 
     private function capitalise(string $translation, string $source): string
