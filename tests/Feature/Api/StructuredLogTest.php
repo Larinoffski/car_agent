@@ -1,0 +1,132 @@
+<?php
+
+use App\Modules\Agent\Conversation\Models\Conversation;
+use App\Shared\Llm\FakeLlmClient;
+use App\Shared\Logging\StructuredLogFormatter;
+use Illuminate\Support\Env;
+use Illuminate\Support\Facades\Context;
+use Illuminate\Support\Facades\Log;
+
+require_once __DIR__.'/../Agent/Helpers.php';
+require_once __DIR__.'/../Agent/ConversationHelpers.php';
+
+// The JSON log format of the stderr channel (ADR 0073): one object per line, correlation fields at the top level.
+
+/** @return non-empty-string The file that gets every record, written with the formatter the stderr channel uses in json mode. */
+function structuredLog(): string
+{
+    $path = tempnam(sys_get_temp_dir(), 'slog');
+    config([
+        'logging.default' => 'structured',
+        'logging.channels.structured' => ['driver' => 'single', 'path' => $path, 'level' => 'debug', 'formatter' => StructuredLogFormatter::class, 'replace_placeholders' => true],
+    ]);
+    Log::forgetChannel('structured');
+
+    return $path;
+}
+
+/** @return list<array<string, mixed>> */
+function structuredRecords(string $path): array
+{
+    $lines = array_values(array_filter(explode("\n", (string) file_get_contents($path))));
+
+    return array_map(static function (string $line): array {
+        $record = json_decode($line, true, flags: JSON_THROW_ON_ERROR);
+        expect($record)->toBeArray();
+
+        return $record;
+    }, $lines);
+}
+
+it('writes one JSON object per line with timestamp, level, message and environment', function () {
+    $path = structuredLog();
+
+    Log::warning('Something {what} happened.', ['what' => 'odd', 'count' => 3]);
+
+    $records = structuredRecords($path);
+    expect($records)->toHaveCount(1)
+        ->and($records[0]['message'])->toBe('Something odd happened.')
+        ->and($records[0]['level'])->toBe('warning')
+        ->and($records[0]['environment'])->toBe('testing')
+        ->and(strtotime((string) $records[0]['timestamp']))->not->toBeFalse()
+        ->and($records[0]['context']['count'])->toBe(3)
+        ->and($records[0])->not->toHaveKey('request_id')->not->toHaveKey('conversation_id');
+});
+
+it('writes an exception as class, message and trace in fields, on one line', function () {
+    $path = structuredLog();
+
+    Log::error('It failed.', ['exception' => new RuntimeException("first line\nsecond line")]);
+
+    expect(substr_count((string) file_get_contents($path), "\n"))->toBe(1);
+    $exception = structuredRecords($path)[0]['exception'];
+    expect($exception['class'])->toBe(RuntimeException::class)
+        ->and($exception['message'])->toBe("first line\nsecond line")
+        ->and($exception['trace'])->toBeArray()->not->toBeEmpty();
+});
+
+it('puts the request id and the conversation id of the context at the top level', function () {
+    $path = structuredLog();
+    Context::add('request_id', 'req-1');
+    Context::add('conversation_id', '9d4c6c1e-3c44-4a53-a3a6-9e2f1d2f3a11');
+
+    Log::info('inside');
+
+    $record = structuredRecords($path)[0];
+    expect($record['request_id'])->toBe('req-1')->and($record['conversation_id'])->toBe('9d4c6c1e-3c44-4a53-a3a6-9e2f1d2f3a11');
+});
+
+it('stamps every record of a chat request with the request id and the conversation id, and none holds contact details', function () {
+    $path = structuredLog();
+    app(FakeLlmClient::class)->push(scriptedFinal('Hello.'));
+    app(FakeLlmClient::class)->push(new RuntimeException('Client error: {"text":"jane.buyer@buyer.example +1 403 555 0142"}'));
+
+    $first = $this->postJson('/api/v1/chat', ['message' => 'Hi'], ['X-Request-Id' => 'chat-1'])->assertOk();
+    $id = $first->json('conversation_id');
+    $this->postJson('/api/v1/chat', ['message' => 'I am Jane Buyer, jane.buyer@buyer.example, +1 403 555 0142', 'conversation_id' => $id], ['X-Request-Id' => 'chat-2'])->assertOk();
+    $this->getJson("/api/v1/chat/{$id}", ['X-Request-Id' => 'chat-3'])->assertOk();
+
+    $records = structuredRecords($path);
+    $second = array_values(array_filter($records, static fn (array $r): bool => ($r['request_id'] ?? null) === 'chat-2'));
+    expect($second)->not->toBeEmpty();
+    foreach ($second as $record) {
+        expect($record['conversation_id'])->toBe($id);
+    }
+    expect($records)->not->toBeEmpty();
+    $raw = (string) file_get_contents($path);
+    expect($raw)->not->toContain('jane.buyer')->not->toContain('Jane Buyer')->not->toContain('555');
+});
+
+it('carries no conversation id in a record written outside a request', function () {
+    $path = structuredLog();
+
+    Log::info('A job ran.');
+
+    expect(structuredRecords($path)[0])->not->toHaveKey('request_id')->not->toHaveKey('conversation_id');
+});
+
+it('does not leak the conversation id of one request into the next one of the same process', function () {
+    $path = structuredLog();
+    $conversation = Conversation::query()->create(['public_id' => (string) Str::uuid()]);
+    $this->getJson("/api/v1/chat/{$conversation->public_id}")->assertOk();
+    // What Octane does between two requests.
+    app()->forgetScopedInstances();
+    Log::info('after');
+
+    $records = array_values(array_filter(structuredRecords($path), static fn (array $r): bool => $r['message'] === 'after'));
+    expect($records[0])->not->toHaveKey('conversation_id');
+});
+
+it('selects the stderr formatter with LOG_FORMAT', function (string $format, ?string $expected) {
+    Env::getRepository()->set('LOG_FORMAT', $format);
+    try {
+        $config = require config_path('logging.php');
+    } finally {
+        Env::getRepository()->clear('LOG_FORMAT');
+    }
+
+    expect($config['channels']['stderr']['formatter'])->toBe($expected);
+})->with([
+    'json' => ['json', StructuredLogFormatter::class],
+    'line' => ['line', null],
+]);

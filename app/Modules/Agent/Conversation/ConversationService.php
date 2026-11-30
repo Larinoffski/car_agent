@@ -44,7 +44,7 @@ final readonly class ConversationService
     {
         [$conversation, $token, $history, $prior, $position] = DB::transaction(function () use ($conversationId): array {
             $conversation = $conversationId === null
-                ? Conversation::query()->create(['public_id' => Str::uuid()->toString()])
+                ? Conversation::query()->create(['public_id' => Str::uuid()->toString()])->markLogContext()
                 : Conversation::lockedByPublicId($conversationId);
             if ($conversation->isBusy()) {
                 throw ConversationBusy::running();

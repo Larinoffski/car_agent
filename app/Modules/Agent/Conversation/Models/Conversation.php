@@ -6,6 +6,7 @@ use App\Modules\Agent\Conversation\ConversationNotFound;
 use Carbon\CarbonImmutable;
 use Illuminate\Database\Eloquent\Model;
 use Illuminate\Database\Eloquent\Relations\HasMany;
+use Illuminate\Support\Facades\Context;
 use Illuminate\Support\Str;
 
 /**
@@ -41,13 +42,28 @@ class Conversation extends Model
             throw new ConversationNotFound;
         }
 
-        return self::query()->where('public_id', $publicId)->lockForUpdate()->first() ?? throw new ConversationNotFound;
+        $conversation = self::query()->where('public_id', $publicId)->lockForUpdate()->first() ?? throw new ConversationNotFound;
+
+        return $conversation->markLogContext();
     }
 
     /** Finds the conversation by its public id, without a lock; for reads. */
     public static function byPublicId(string $publicId): self
     {
-        return (Str::isUuid($publicId) ? self::query()->where('public_id', $publicId)->first() : null) ?? throw new ConversationNotFound;
+        $conversation = (Str::isUuid($publicId) ? self::query()->where('public_id', $publicId)->first() : null) ?? throw new ConversationNotFound;
+
+        return $conversation->markLogContext();
+    }
+
+    /**
+     * Puts the public id in the log context: every log record of the rest of the request or run carries it as
+     * `conversation_id` (ADR 0073). The Context facade is scoped, so Octane drops it after the request.
+     */
+    public function markLogContext(): self
+    {
+        Context::add('conversation_id', $this->public_id);
+
+        return $this;
     }
 
     /** The position the next message of the conversation takes. */
