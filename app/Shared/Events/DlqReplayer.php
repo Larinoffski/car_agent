@@ -2,6 +2,7 @@
 
 namespace App\Shared\Events;
 
+use Exception;
 use PhpAmqpLib\Channel\AMQPChannel;
 use PhpAmqpLib\Wire\AMQPTable;
 
@@ -20,7 +21,11 @@ final class DlqReplayer
         private readonly QueuePublisher $publisher,
     ) {}
 
-    /** @return int How many messages were moved. */
+    /**
+     * @return int How many messages were moved.
+     *
+     * @throws DlqReplayInterrupted when a republish fails: the messages moved so far stay moved, the failed one stays in the queue.
+     */
     public function replay(?int $limit): int
     {
         // Passive: fails loudly when the queue does not exist (run events:declare-topology) instead of creating it.
@@ -33,7 +38,12 @@ final class DlqReplayer
         while ($moved < $max && ($message = $this->channel->basic_get($this->topology->deadLetterQueue(), false)) !== null) {
             /** @var array<string, mixed> $properties */
             $properties = $message->get_properties();
-            $this->publisher->publish($this->topology->workQueue(), $message->getBody(), $this->freshProperties($properties));
+            try {
+                $this->publisher->publish($this->topology->workQueue(), $message->getBody(), $this->freshProperties($properties));
+            } catch (Exception $e) {
+                // The message stays unacked in the dead-letter queue (it returns there when the channel closes); the rest is not tried.
+                throw new DlqReplayInterrupted($moved, $e);
+            }
             $this->channel->basic_ack($message->getDeliveryTag());
             $moved++;
         }

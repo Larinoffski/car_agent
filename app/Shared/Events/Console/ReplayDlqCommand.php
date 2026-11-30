@@ -3,6 +3,8 @@
 namespace App\Shared\Events\Console;
 
 use App\Shared\Events\DlqReplayer;
+use App\Shared\Events\DlqReplayInterrupted;
+use App\Shared\Events\FailureText;
 use App\Shared\Events\QueuePublisher;
 use App\Shared\Events\RabbitMqConnection;
 use App\Shared\Events\RabbitMqTopology;
@@ -31,7 +33,14 @@ class ReplayDlqCommand extends Command
 
         $channel = $connection->channel();
         $replayer = new DlqReplayer($channel, $topology, new QueuePublisher($channel, (float) config()->integer('eventbus.rabbitmq.confirm_timeout')));
-        $this->info("Replayed {$replayer->replay($limit)} message(s) from {$topology->deadLetterQueue()} to {$topology->workQueue()}.");
+        try {
+            $moved = $replayer->replay($limit);
+        } catch (DlqReplayInterrupted $e) {
+            $this->error("Replay stopped after moving {$e->moved} message(s) from {$topology->deadLetterQueue()} to {$topology->workQueue()}: ".FailureText::of($e->getPrevious() ?? $e).'. The message that failed is still in the dead-letter queue.');
+
+            return self::FAILURE;
+        }
+        $this->info("Replayed {$moved} message(s) from {$topology->deadLetterQueue()} to {$topology->workQueue()}.");
 
         return self::SUCCESS;
     }

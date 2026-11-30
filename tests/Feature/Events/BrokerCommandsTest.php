@@ -3,6 +3,8 @@
 use App\Shared\Events\RabbitMqConnection;
 use Mockery\MockInterface;
 use PhpAmqpLib\Channel\AMQPChannel;
+use PhpAmqpLib\Exception\AMQPTimeoutException;
+use PhpAmqpLib\Message\AMQPMessage;
 
 it('has nothing to consume under the log driver: it says so and fails', function (string $command) {
     expect(config('eventbus.driver'))->toBe('log');
@@ -43,4 +45,22 @@ it('reports how many messages it replayed', function () {
     $channel->shouldReceive('set_nack_handler', 'set_return_listener', 'confirm_select');
 
     $this->artisan('events:replay-dlq')->expectsOutputToContain('Replayed 0 message(s)')->assertSuccessful();
+});
+
+it('reports how many messages it moved when a republish fails, and exits with a failure', function () {
+    $channel = brokerChannel();
+    $channel->shouldReceive('queue_declare')->with('leads.notify_dealer.dlq', true)->andReturn(['leads.notify_dealer.dlq', 2, 0]);
+    $channel->shouldReceive('set_nack_handler', 'set_return_listener', 'confirm_select');
+    $channel->shouldReceive('basic_get')->andReturn(
+        (new AMQPMessage('{}'))->setDeliveryInfo(1, false, '', ''),
+        (new AMQPMessage('{}'))->setDeliveryInfo(2, false, '', ''),
+    );
+    $channel->shouldReceive('basic_publish')->twice();
+    $channel->shouldReceive('wait_for_pending_acks_returns')->once()->ordered();
+    $channel->shouldReceive('wait_for_pending_acks_returns')->once()->ordered()->andThrow(new AMQPTimeoutException('timeout'));
+    $channel->shouldReceive('basic_ack')->once()->with(1);
+
+    $this->artisan('events:replay-dlq')
+        ->expectsOutputToContain('Replay stopped after moving 1 message(s)')
+        ->assertFailed();
 });

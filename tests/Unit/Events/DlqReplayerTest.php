@@ -1,6 +1,7 @@
 <?php
 
 use App\Shared\Events\DlqReplayer;
+use App\Shared\Events\DlqReplayInterrupted;
 use App\Shared\Events\QueuePublisher;
 use App\Shared\Events\RabbitMqTopology;
 use Mockery\MockInterface;
@@ -68,4 +69,18 @@ it('does not ack a message whose republish failed, so it stays in the dead-lette
     $channel->shouldNotReceive('basic_ack');
 
     expect(fn () => $replayer->replay(null))->toThrow(RuntimeException::class);
+});
+
+it('stops at a failed republish and says how many messages were moved before it', function () {
+    [$replayer, $channel, $publisher] = replayerWith([delivered(leadEventBody(), 1), delivered(leadEventBody(), 2), delivered(leadEventBody(), 3)]);
+    $publisher->shouldReceive('publish')->once()->ordered();
+    $channel->shouldReceive('basic_ack')->once()->ordered()->with(1);
+    $publisher->shouldReceive('publish')->once()->ordered()->andThrow(new RuntimeException('not confirmed'));
+
+    try {
+        $replayer->replay(null);
+        $this->fail('The failure was swallowed.');
+    } catch (DlqReplayInterrupted $e) {
+        expect($e->moved)->toBe(1)->and($e->getPrevious())->toBeInstanceOf(RuntimeException::class);
+    }
 });
