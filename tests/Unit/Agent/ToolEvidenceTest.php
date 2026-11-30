@@ -3,6 +3,7 @@
 use App\Modules\Agent\Answer\FinalAnswerSchema;
 use App\Modules\Agent\Answer\Grounding;
 use App\Modules\Agent\Answer\PriorGrounding;
+use App\Modules\Agent\Conversation\ConversationCostGuard;
 use App\Modules\Agent\Loop\AgentLoop;
 use App\Modules\Agent\Loop\AgentSettings;
 use App\Modules\Agent\Loop\SystemPrompt;
@@ -14,7 +15,10 @@ use App\Modules\Agent\Tools\ToolExecutor;
 use App\Modules\Agent\Tools\ToolRegistry;
 use App\Modules\Agent\Tools\ToolResult;
 use App\Shared\Llm\FakeLlmClient;
+use App\Shared\Llm\FakeLlmClock;
+use App\Shared\Llm\LlmCostLedger;
 use App\Shared\Llm\LlmResponse;
+use App\Shared\Llm\LlmTraceContext;
 use App\Shared\Llm\StopReason;
 use App\Shared\Llm\ToolUseBlock;
 use App\Shared\Llm\Usage;
@@ -112,7 +116,7 @@ it('tells such a tool what the earlier turns and the earlier calls of this run r
     );
     $registry = new ToolRegistry([$search, new EvidenceStubTool]);
     $logger = new RecordingLogger;
-    $loop = new AgentLoop($llm, $registry, new ToolExecutor($registry, new InputValidator, $logger), new InputValidator, new Grounding, new SystemPrompt, new AgentSettings('m', 512, 8, 100000, 30.0, 8), $logger);
+    $loop = new AgentLoop($llm, $registry, new ToolExecutor($registry, new InputValidator, $logger), new InputValidator, new Grounding, new SystemPrompt, new AgentSettings('m', 512, 8, 100000, 30.0, 8), $logger, new LlmTraceContext, new FakeLlmClock, new ConversationCostGuard(new LlmCostLedger));
 
     $result = $loop->run('go', [], ['search', 'needs_evidence'], new PriorGrounding([3]));
 

@@ -6,14 +6,18 @@ use App\Modules\Agent\Answer\FinalAnswer;
 use App\Modules\Agent\Answer\FinalAnswerSchema;
 use App\Modules\Agent\Answer\Grounding;
 use App\Modules\Agent\Answer\PriorGrounding;
+use App\Modules\Agent\Conversation\ConversationCostGuard;
 use App\Modules\Agent\Language\LanguageDetector;
 use App\Modules\Agent\Tools\InputValidator;
 use App\Modules\Agent\Tools\ToolExecutor;
 use App\Modules\Agent\Tools\ToolRegistry;
 use App\Modules\Agent\Tools\ToolResult;
 use App\Shared\Llm\LlmClient;
+use App\Shared\Llm\LlmClock;
+use App\Shared\Llm\LlmErrorText;
 use App\Shared\Llm\LlmRequest;
 use App\Shared\Llm\LlmResponse;
+use App\Shared\Llm\LlmTraceContext;
 use App\Shared\Llm\Message;
 use App\Shared\Llm\Role;
 use App\Shared\Llm\StopReason;
@@ -32,7 +36,9 @@ use Throwable;
  * code) or, when it just writes text, by ending its turn (the text becomes the answer, with no ids and no
  * citations). A limit (steps, tokens, wall clock), a cut-off call and a failing client end the run with their own
  * StopCause and a fallback answer. Nothing a model does makes `run` throw; only a caller's mistake does (an
- * allow-list that names a tool that does not exist).
+ * allow-list that names a tool that does not exist). Two things beyond the limits of the run bound it: the retries of
+ * the client fit inside `timeoutSeconds` (the deadline in the LlmTraceContext, ADR 0065), and a conversation that has
+ * spent its cost allowance stops the run (StopCause::CostLimit, checked between calls like the other limits, ADR 0066).
  *
  * The loop keeps no state: everything a run accumulates lives in a RunState that dies with the run, so one instance
  * can serve many runs, in an Octane worker too.
@@ -69,6 +75,9 @@ final readonly class AgentLoop
         private SystemPrompt $prompt,
         private AgentSettings $settings,
         private LoggerInterface $logger,
+        private LlmTraceContext $trace,
+        private LlmClock $clock,
+        private ConversationCostGuard $cost,
     ) {}
 
     /**
@@ -77,6 +86,22 @@ final readonly class AgentLoop
      * @param  PriorGrounding|null  $prior  The ids and citations that the tool calls behind `$history` returned. Without it, an id or citation of an earlier turn is stripped from the answer.
      */
     public function run(string $userMessage, array $history, array $allowedTools, ?PriorGrounding $prior = null): AgentResult
+    {
+        // The wall-clock limit also bounds the retries of the client: it will not start a wait that ends after it (ADR 0065).
+        $this->trace->deadline = $this->clock->now() + $this->settings->timeoutSeconds;
+
+        try {
+            return $this->execute($userMessage, $history, $allowedTools, $prior);
+        } finally {
+            $this->trace->deadline = null;
+        }
+    }
+
+    /**
+     * @param  list<Message>  $history
+     * @param  list<string>  $allowedTools
+     */
+    private function execute(string $userMessage, array $history, array $allowedTools, ?PriorGrounding $prior): AgentResult
     {
         $allowedTools = array_values(array_unique($allowedTools));
         $tools = [...$this->registry->definitions($allowedTools), FinalAnswerSchema::definition()];
@@ -89,7 +114,8 @@ final readonly class AgentLoop
             try {
                 $response = $this->llm->chat(new LlmRequest($this->settings->model, $system, $run->messages, $tools, $this->settings->maxOutputTokens));
             } catch (Throwable $e) {
-                $this->logger->error('The model client failed.', ['exception' => $e]);
+                // Not the exception itself: its message and trace can carry text of the request (ADR 0064). The attempts are in `llm_calls`.
+                $this->logger->error('The model client failed.', ['exception' => $e::class, 'error' => LlmErrorText::sanitise($e->getMessage())]);
 
                 return $this->stopped($run, StopCause::ProviderError);
             }
@@ -155,6 +181,7 @@ final readonly class AgentLoop
         return match (true) {
             $run->steps >= $this->settings->maxSteps => StopCause::StepLimit,
             $run->inputTokens + $run->outputTokens >= $this->settings->tokenBudget => StopCause::TokenBudget,
+            $this->trace->conversationId !== null && $this->cost->reached($this->trace->conversationId) => StopCause::CostLimit,
             $run->elapsedSeconds() >= $this->settings->timeoutSeconds => StopCause::Timeout,
             default => null,
         };

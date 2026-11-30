@@ -2,6 +2,10 @@ openapi: 3.1.0
 info:
   title: car_agent API
   version: 0.1.0
+  description: |
+    Every response of `/api/*` and `/graphql`, errors included, carries an `X-Request-Id` header. The client may send
+    its own: 1 to 64 characters of letters, digits, `.`, `_` and `-`; anything else is ignored and a UUID is generated.
+    The id is in every log line and every model-call trace row of the request, so a report of a problem can quote it.
 servers:
   - url: http://localhost:8080
 paths:
@@ -335,7 +339,7 @@ paths:
         for the user now (not expired), or null.
 
         `stop_cause` is `completed` when the model answered. Any other value (`step_limit`, `token_budget`, `timeout`,
-        `max_tokens`, `empty_response`, `provider_error`) means the run ended early and `answer` is a fixed apology;
+        `max_tokens`, `empty_response`, `provider_error`, `cost_limit`) means the run ended early and `answer` is a fixed apology;
         the turn is stored anyway. The conversation id is the only credential of a conversation: whoever has it can
         read and continue it. An id that is unknown or not a UUID is a 404 with the same body. Every call can cost
         several model calls, so the endpoint is rate limited per client address (10 requests a minute by default,
@@ -347,6 +351,12 @@ paths:
         server's time ceiling and another request took the conversation over, the first one is not stored and also
         answers 409. A conversation holds at most 50 turns (`agent.chat.max_turns`), because every turn sends the stored
         history to the model: the next message answers 422 and the client starts a new conversation.
+
+        A conversation also has a cost ceiling (`llm.limits.conversation_cost_micros`, over the traced model calls of the
+        conversation). A run that reaches it ends with `stop_cause` `cost_limit`; a message sent to a conversation that is
+        already at the ceiling is refused with 403 and `code` `conversation_cost_limit`, before any model call, and the
+        client starts a new conversation. A provider that keeps failing is retried and then replaced by a fallback model;
+        when that fails too the run ends with `provider_error`.
       operationId: sendChatMessage
       tags: [Chat]
       requestBody:
@@ -360,6 +370,13 @@ paths:
           content:
             application/json:
               schema: { $ref: "#/components/schemas/ChatResponse" }
+        "403":
+          description: |
+            The conversation reached its cost ceiling. Nothing was run and nothing was stored; retrying the same
+            conversation answers the same, so the client starts a new one.
+          content:
+            application/json:
+              schema: { $ref: "#/components/schemas/CostLimitError" }
         "404":
           description: The conversation does not exist.
           content:
@@ -538,6 +555,12 @@ components:
       required: [message]
       properties:
         message: { type: string }
+    CostLimitError:
+      type: object
+      required: [message, code]
+      properties:
+        message: { type: string }
+        code: { type: string, enum: [conversation_cost_limit] }
     ValidationError:
       type: object
       required: [message, errors]
@@ -551,7 +574,7 @@ components:
             items: { type: string }
     StopCause:
       type: string
-      enum: [completed, step_limit, token_budget, timeout, max_tokens, empty_response, provider_error]
+      enum: [completed, step_limit, token_budget, timeout, max_tokens, empty_response, provider_error, cost_limit]
     ChatRequest:
       type: object
       required: [message]
