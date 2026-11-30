@@ -30,7 +30,7 @@ dealer's mail (the log)
 | Hop | Guarantee | What can go wrong and what follows |
 |---|---|---|
 | confirm to outbox | Atomic: the lead, the action and the event commit together or not at all. The event holds `lead_id`, `listing_id`, `dealer_id` only. | A rollback removes all three. There is never a lead without its event, nor an event without its lead. |
-| outbox to broker | At-least-once. An event is published only after a commit, marked only after the broker confirmed it (mandatory, publisher confirms). | The broker is down or does not confirm: the error is recorded (`last_error`, sanitised and bounded), `attempts` grows and `next_attempt_at` moves by 5, 10, 20 ... seconds up to 300; the run stops at its first failure. The process dies between the publish and the mark: the row is unpublished, the next run publishes the same `event_id` again (a duplicate on the queue). Several relays are safe: they take different rows. |
+| outbox to broker | At-least-once. An event is published only after a commit, marked only after the broker confirmed it (mandatory, publisher confirms). | A failure is recorded (`last_error`: the class and SQLSTATE or code of an arbitrary throwable, the sanitised message only of `PoisonMessage` and `EventBusFailure`), `attempts` grows and `next_attempt_at` moves by 5, 10, 20 ... seconds up to 300. A failure of the event does not end the run: the next due event is tried. A failure of the bus itself (`EventBusUnavailable`: the broker is unreachable, closed the connection or channel, or did not confirm in time) ends the run, since every other event would fail the same way, and never parks an event. After `OUTBOX_MAX_ATTEMPTS` (10) failures of the event's own the row is parked (`failed_at`): the relay skips it and logs it once at error level until `outbox:retry-failed` re-arms it. The process dies between the publish and the mark: the row is unpublished, the next run publishes the same `event_id` again (a duplicate on the queue). Several relays are safe: they take different rows. |
 | broker to consumer | At-least-once, with manual acks after the commit and a prefetch of 5. | The consumer dies before the ack: the broker redelivers. |
 | consumer to dealer | Once in effect: the event id is recorded in the transaction that marks the lead `sent`, and the lead row is locked, so duplicates and concurrent deliveries do nothing. | The mail fails: the transaction rolls back, the message is rejected and returns after 30 seconds, up to 5 deliveries, then it goes to the dead-letter queue. The process dies after the mail left and before the commit: the redelivery sends a second mail (send-then-mark: a duplicate, never a loss; the subject names the request). |
 
@@ -55,7 +55,7 @@ The dead-lettering goes through the default exchange, which routes by queue name
 |---|---|
 | Body is not JSON, has no UUID `event_id`, no name or no payload object | Poison: copied to the dead-letter queue, acked, on the first delivery. |
 | Event name other than `lead.created`, `lead_id` missing or not an integer, no such lead | Poison, the same. |
-| Mail transport fails, a database error, any other exception | Rejected, retried after the delay, dead-lettered after `RABBITMQ_CONSUMER_MAX_DELIVERIES` (5) deliveries. |
+| Mail transport fails, a database error, any other exception | Rejected, retried after the delay, dead-lettered after `RABBITMQ_CONSUMER_MAX_DELIVERIES` (5) deliveries. The `x-failure` header and the log carry the class (and SQLSTATE) of such an exception, never its message: it can hold bindings, an address or a subject. |
 | The copy to the dead-letter queue is not confirmed | The message is not acked; the exception ends the consumer; the broker redelivers when the channel closes. |
 | The same event twice, or a second event of a lead already `sent` | Acked, no mail, no status change. |
 | Two consumers, the same event, at once | The second waits for the lock of the lead, then finds the record: one mail. |
@@ -70,7 +70,9 @@ The replay of the dead-letter queue is in [runbooks/replay-dlq.md](runbooks/repl
 | `make relay ARGS="--once"` | publish what is due and exit; without `--once` it runs until SIGTERM or Ctrl-C and sleeps `OUTBOX_POLL_SECONDS` (2) when idle. `--batch=` caps one run (`OUTBOX_BATCH`, 100). |
 | `make topology` | declare the topology |
 | `make consume` | `leads:notify-dealer`; `ARGS="--once"` or `ARGS="--max-messages=10"` for a bounded run; it stops on SIGTERM after the message in hand |
-| `make replay-dlq ARGS="--limit=10"` | move dead-lettered messages back |
+| `make replay-dlq ARGS="--limit=10"` | move dead-lettered messages back; a failed republish stops the run, prints how many were moved and exits non-zero |
+| `php artisan outbox:retry-failed {--id=}` | re-arm parked outbox events (all, or the one `outbox_events.id`) with a fresh attempt count |
+| `php artisan events:prune {--days=}` | delete published outbox events and processed-event records older than `EVENTS_RETENTION_DAYS` (30); refuses outside local and testing without `--force`; the scheduler runs it daily |
 
 The scheduler (`routes/console.php`) runs `outbox:relay --once` every minute, so a stack that has no long-running worker, only `schedule:run`, still delivers events with up to a minute of delay; with the log driver that is all that is needed. Where latency matters, run `php artisan outbox:relay` as a service next to the app. The consumer is always a long-running process: a service with `php artisan leads:notify-dealer` and a restart policy. Neither is a compose service of this repository yet; the local stack runs them by hand (below).
 
@@ -89,10 +91,28 @@ Or set `EVENT_BUS_DRIVER=rabbitmq` in `envs/local.env` yourself and use the `mak
 
 | Table | Columns |
 |---|---|
-| `outbox_events` | `id`, `event_id` (UUID, unique), `name`, `payload` (`jsonb`), `occurred_at`, `published_at` (null until published), `attempts`, `last_error`, `next_attempt_at`; the partial index `outbox_events_due_idx` on `(next_attempt_at, id)` where `published_at IS NULL` |
+| `outbox_events` | `id`, `event_id` (UUID, unique), `name`, `payload` (`jsonb`), `occurred_at`, `published_at` (null until published), `attempts`, `last_error`, `next_attempt_at`, `failed_at` (null unless parked); the partial index `outbox_events_due_idx` on `(next_attempt_at, id)` where `published_at IS NULL AND failed_at IS NULL` |
 | `processed_events` | `id`, `consumer`, `event_id` (UUID), `processed_at`; unique on `(consumer, event_id)` |
 
-Both grow; nothing prunes them yet. To see events that are stuck: `SELECT id, name, attempts, last_error, next_attempt_at FROM outbox_events WHERE published_at IS NULL AND attempts > 0`.
+`events:prune` (daily, by the scheduler) deletes published outbox rows and `processed_events` rows older than the retention. Unpublished and parked rows are never deleted. To see events that are stuck: `SELECT id, name, attempts, last_error, next_attempt_at, failed_at FROM outbox_events WHERE published_at IS NULL AND attempts > 0`.
+
+**The retention must exceed the longest time a message can sit in the retry path or the dead-letter queue before a replay.** A message that comes back after its `processed_events` record was pruned is no longer recognised as processed and gets handled again; for a lead already `sent` the status check still prevents a second mail, but the guarantee then rests on that check alone. The retry path takes at most `RABBITMQ_CONSUMER_MAX_DELIVERIES` times the retry delay (minutes); the dead-letter queue has no bound, so a replay later than `EVENTS_RETENTION_DAYS` after the original handling falls outside it.
+
+## Limits
+
+- **The relay holds a row lock and an open transaction across the publish.** The bound is not the confirm timeout alone but the sum of the connect timeout (`RABBITMQ_CONNECT_TIMEOUT`, 3 s), the RPC timeout of the channel and exchange declaration and `confirm_select` (`RABBITMQ_READ_WRITE_TIMEOUT`, 60 s) and the confirm wait (`RABBITMQ_CONFIRM_TIMEOUT`, 5 s); the declaration happens when the process opens its channel, later publishes of the same process pay the confirm wait only. A confirm that arrives after the timeout means the broker took the event while the relay recorded a failure: the next attempt publishes it again, a duplicate the consumer absorbs.
+- **The consumer exits on connection loss** (`leads:notify-dealer` does not reconnect) and must be restarted by a supervisor. Nothing in this repository supervises it: it is not a compose service. A handler that is slower than twice the heartbeat (`RABBITMQ_HEARTBEAT`, 30 s) can miss heartbeats and lose the connection, which also ends the process; the unacked message is redelivered.
+- **The mail is sent inside the transaction that holds the lead row lock.** With `MAIL_MAILER=log` that is instantaneous. Before a real SMTP transport this must be revisited (ADR 0069), for example with a short transaction that marks the lead as sending first.
+- **The delivery count comes from the `x-death` headers on the message.** Anyone who can publish to the work queue can forge them, so the broker credentials are the trust boundary.
+- **`next_attempt_at` uses the clock of the application.** Clock skew between hosts only shifts the retry times.
+
+## What was proven where
+
+Against a real RabbitMQ, by hand (the commands above, the `rabbitmq` profile): the topology declaration, the relay publishing an event, the consumer handling it, a duplicate absorbed, a poison message in the dead-letter queue, the retry path ending in the dead-letter queue after 5 deliveries, SIGTERM of the consumer after the message in hand, the replay, and a relay failure.
+
+Only against mocked channels in `make test`: the ack-after-commit order, the nack without requeue, the mandatory publish and the confirm and timeout handling, the `x-death` parsing, the dead-letter copy before the ack, the replay's fresh headers and its stop at a failed republish, the classification of a bus failure (`EventBusUnavailable`) from the library's exceptions, and the heartbeat and reconnect behaviour (not tested at all). The parking, the due scan, `outbox:retry-failed` and `events:prune` run against the database only. Two relays or two consumers at once are tested with two database connections or processes (`tests/Feature/Concurrency`), not through the broker.
+
+The commands added later (`outbox:retry-failed`, `events:prune`, the parking and the stop rule) were not repeated against the broker.
 
 ## Tests
 
