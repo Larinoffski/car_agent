@@ -6,7 +6,6 @@ use PhpAmqpLib\Channel\AMQPChannel;
 use PhpAmqpLib\Exception\AMQPTimeoutException;
 use PhpAmqpLib\Message\AMQPMessage;
 use PhpAmqpLib\Wire\AMQPTable;
-use RuntimeException;
 
 /**
  * Puts a message straight into a named queue (the default exchange routes by queue name), persistent, mandatory,
@@ -20,7 +19,7 @@ class QueuePublisher
     public function __construct(private readonly AMQPChannel $channel, private readonly float $confirmTimeout)
     {
         $channel->set_nack_handler(static function (): never {
-            throw new RuntimeException('RabbitMQ did not confirm the published message (nack).');
+            throw new EventBusFailure('RabbitMQ did not confirm the published message (nack).');
         });
         $channel->set_return_listener(function (int $code, string $reason): void {
             $this->returned = "{$reason} ({$code})";
@@ -52,11 +51,11 @@ class QueuePublisher
         try {
             $this->channel->wait_for_pending_acks_returns($this->confirmTimeout);
         } catch (AMQPTimeoutException $e) {
-            throw new RuntimeException("RabbitMQ did not confirm the message for queue [{$queue}] within {$this->confirmTimeout}s.", 0, $e);
+            throw new EventBusFailure("RabbitMQ did not confirm the message for queue [{$queue}] within {$this->confirmTimeout}s.", 0, $e);
         }
 
         if (($reason = $this->takeReturned()) !== null) {
-            throw new RuntimeException("RabbitMQ returned the message for queue [{$queue}] as unroutable: {$reason}.");
+            throw new EventBusFailure("RabbitMQ returned the message for queue [{$queue}] as unroutable: {$reason}.");
         }
     }
 

@@ -53,7 +53,7 @@ it('moves the message to the dead-letter queue and acks once the delivery limit 
     [$consumer, $channel, $dead] = consumerWith(fn () => throw new RuntimeException('mail server down'), 3);
     $deaths = [['queue' => 'leads.notify_dealer', 'reason' => 'rejected', 'count' => 2]];
     $dead->shouldReceive('publish')->once()->ordered()->withArgs(function (string $queue, string $body, array $properties, array $headers) {
-        return $queue === 'leads.notify_dealer.dlq' && $body === leadEventBody() && str_contains((string) $headers['x-failure'], 'mail server down');
+        return $queue === 'leads.notify_dealer.dlq' && $body === leadEventBody() && $headers['x-failure'] === 'RuntimeException';
     });
     $channel->shouldReceive('basic_ack')->once()->ordered()->with(7);
     $channel->shouldNotReceive('basic_nack');
@@ -167,4 +167,14 @@ it('stops when asked to, between two messages', function () {
         Mockery::mock(QueuePublisher::class), fn () => null, new NullLogger, 0.01);
 
     expect($consumer->run(null))->toBe(0);
+});
+
+it('puts only the class of an arbitrary failure into the x-failure header: the message may hold a name or an address', function () {
+    [$consumer, $channel, $dead] = consumerWith(fn () => throw new RuntimeException('Mail to anna.p@mail.example, subject "Request #4 about BMW of Anna Petrova", failed'), 1);
+    $dead->shouldReceive('publish')->once()->withArgs(function (string $queue, string $body, array $properties, array $headers) {
+        return $headers['x-failure'] === 'RuntimeException';
+    });
+    $channel->shouldReceive('basic_ack')->once();
+
+    $consumer->handle(delivered(leadEventBody(), 7));
 });

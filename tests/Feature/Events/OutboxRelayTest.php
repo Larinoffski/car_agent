@@ -1,11 +1,14 @@
 <?php
 
 use App\Shared\Events\EventBus;
+use App\Shared\Events\EventBusFailure;
 use App\Shared\Outbox\OutboxRelay;
 use Carbon\CarbonImmutable;
 use Illuminate\Support\Facades\DB;
+use Symfony\Component\Mailer\Exception\TransportException;
 
 require_once __DIR__.'/EventHelpers.php';
+require_once __DIR__.'/../Shared/LogCapture.php';
 
 beforeEach(function () {
     $this->bus = new RecordingEventBus;
@@ -47,7 +50,7 @@ it('publishes oldest first and stops at the batch size', function () {
 it('records a failure, schedules the next attempt with exponential backoff and tries again when it is due', function () {
     $this->travelTo(now()->startOfSecond());
     $id = recordOutboxEvent();
-    $this->bus->fails = new RuntimeException('RabbitMQ did not confirm event');
+    $this->bus->fails = new EventBusFailure('RabbitMQ did not confirm event');
 
     $first = app(OutboxRelay::class)->relay(10);
     $row = DB::table('outbox_events')->where('event_id', $id)->first();
@@ -109,7 +112,7 @@ it('stops the batch at the first failure instead of waiting for the broker once 
 
 it('keeps contact details and long text out of last_error', function () {
     $id = recordOutboxEvent();
-    $this->bus->fails = new RuntimeException('Failed for jane.buyer@buyer.example, call +1 403 555 0142 '.str_repeat('x', 500));
+    $this->bus->fails = new EventBusFailure('Failed for jane.buyer@buyer.example, call +1 403 555 0142 '.str_repeat('x', 500));
 
     app(OutboxRelay::class)->relay(10);
     $error = (string) DB::table('outbox_events')->where('event_id', $id)->value('last_error');
@@ -148,4 +151,18 @@ it('runs from the command with a batch size and reports what it did', function (
 
 it('refuses a batch size that is not a positive integer', function () {
     $this->artisan('outbox:relay', ['--once' => true, '--batch' => '0'])->assertFailed();
+});
+
+it('keeps the message of an arbitrary failure out of last_error and the log: it can hold a name, an address or a subject', function () {
+    $log = captureLog();
+    $id = recordOutboxEvent();
+    $this->bus->fails = new TransportException('Rejected <anna.p@mail.example>, subject "Request #4 about BMW of Anna Petrova", contact Anna Petrova');
+
+    app(OutboxRelay::class)->relay(10);
+
+    $error = (string) DB::table('outbox_events')->where('event_id', $id)->value('last_error');
+    $logged = (string) file_get_contents($log);
+    expect($error)->toBe('TransportException')
+        ->and($logged)->toContain('TransportException')
+        ->and($logged)->not->toContain('Anna')->not->toContain('anna.p')->not->toContain('Request #4');
 });
