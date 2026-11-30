@@ -10,6 +10,7 @@ use App\Shared\Events\EventBus;
 use App\Shared\Events\LogEventBus;
 use App\Shared\Events\RabbitMqEventBus;
 use App\Shared\Llm\AnthropicLlmClient;
+use App\Shared\Llm\Console\LlmUsageCommand;
 use App\Shared\Llm\FakeLlmClient;
 use App\Shared\Llm\LlmClient;
 use App\Shared\Llm\LlmClock;
@@ -111,6 +112,8 @@ class SharedServiceProvider extends ServiceProvider
 
     public function boot(): void
     {
+        $this->commands([LlmUsageCommand::class]);
+
         $this->callAfterResolving(EngineManager::class, function (EngineManager $manager): void {
             $manager->extend('elasticsearch', fn (): ElasticsearchScoutEngine => new ElasticsearchScoutEngine);
         });

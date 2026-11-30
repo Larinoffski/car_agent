@@ -4,6 +4,7 @@ namespace App\Modules\Agent\Console;
 
 use App\Modules\Agent\Conversation\Models\Conversation;
 use Illuminate\Console\Command;
+use Illuminate\Support\Facades\DB;
 
 class PurgeConversationsCommand extends Command
 {
@@ -11,7 +12,7 @@ class PurgeConversationsCommand extends Command
         {--days= : Delete conversations not used for this many days (default: agent.retention.conversation_days)}
         {--force : Run outside local and testing}';
 
-    protected $description = 'Delete conversations, with their turns, messages, tool calls and pending actions, that were not used for a number of days; leads are kept';
+    protected $description = 'Delete conversations, with their turns, messages, tool calls and pending actions, that were not used for a number of days (leads are kept), and the model-call traces older than llm.retention.trace_days';
 
     public function handle(): int
     {
@@ -34,7 +35,13 @@ class PurgeConversationsCommand extends Command
         // does not point to its action, so it stays; only the copy of its details in the action is deleted.
         $deleted = Conversation::query()->where('updated_at', '<', now()->subDays($days))->toBase()->delete();
 
+        // The traces of model calls hold no text, only metadata and cost, and have a retention of their own. Their link to a
+        // purged conversation is cleared by the foreign key; the rows stay until they are older than `llm.retention.trace_days`.
+        $traceDays = config()->integer('llm.retention.trace_days');
+        $traces = DB::table('llm_calls')->where('created_at', '<', now()->subDays($traceDays))->delete();
+
         $this->info("Deleted {$deleted} conversations not used for {$days} days.");
+        $this->info("Deleted {$traces} model-call traces older than {$traceDays} days.");
 
         return self::SUCCESS;
     }
