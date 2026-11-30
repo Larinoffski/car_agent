@@ -3,6 +3,12 @@
 use App\Modules\Leads\Actions\CloseStaleLeads;
 use App\Modules\Leads\Enums\LeadStatus;
 use App\Modules\Leads\Models\Lead;
+use Illuminate\Support\Facades\DB;
+
+// LeadLocks::transaction() is top-level only, as in production: end the transaction RefreshDatabase opened around the test and
+// clean up by truncating, as tests/Feature/Concurrency does.
+beforeEach(fn () => DB::rollBack());
+afterEach(fn () => DB::statement('TRUNCATE leads, listings, dealers RESTART IDENTITY CASCADE'));
 
 it('closes the new leads older than the cutoff and nothing else', function () {
     $stale = Lead::factory()->create(['created_at' => now()->subDays(40)]);

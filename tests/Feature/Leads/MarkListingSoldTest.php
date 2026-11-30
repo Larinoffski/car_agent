@@ -6,6 +6,12 @@ use App\Modules\Leads\Models\Lead;
 use App\Modules\Listings\Enums\ListingStatus;
 use App\Modules\Listings\Models\Listing;
 use Illuminate\Database\Eloquent\ModelNotFoundException;
+use Illuminate\Support\Facades\DB;
+
+// LeadLocks::transaction() is top-level only, as in production: end the transaction RefreshDatabase opened around the test and
+// clean up by truncating, as tests/Feature/Concurrency does.
+beforeEach(fn () => DB::rollBack());
+afterEach(fn () => DB::statement('TRUNCATE leads, listings, dealers RESTART IDENTITY CASCADE'));
 
 it('marks the listing sold and closes its new leads', function () {
     $listing = Listing::factory()->create();

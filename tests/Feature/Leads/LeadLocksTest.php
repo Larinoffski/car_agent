@@ -4,6 +4,11 @@ use App\Modules\Leads\Locking\LeadLocks;
 use App\Modules\Leads\Models\Lead;
 use Illuminate\Support\Facades\DB;
 
+// LeadLocks::transaction() is top-level only, as in production: end the transaction RefreshDatabase opened around the test and
+// clean up by truncating, as tests/Feature/Concurrency does.
+beforeEach(fn () => DB::rollBack());
+afterEach(fn () => DB::statement('TRUNCATE leads, listings, dealers RESTART IDENTITY CASCADE'));
+
 // The rule of the lock order is in one class (ADR 0071); these tests look at the SQL it sends. What the locks do between
 // processes is in Feature/Concurrency.
 
@@ -57,4 +62,11 @@ it('sets the lock timeout from the configuration for the transaction only', func
     $inside = app(LeadLocks::class)->transaction(fn () => DB::selectOne("SELECT current_setting('lock_timeout') AS t")->t);
 
     expect($inside)->toBe('1234ms');
+});
+
+it('refuses to run inside a transaction that is already open, where its lock timeout would outlive it', function () {
+    expect(fn () => DB::transaction(fn () => app(LeadLocks::class)->transaction(fn () => 1)))
+        ->toThrow(LogicException::class, 'outermost');
+
+    expect(DB::selectOne("SELECT current_setting('lock_timeout') AS t")->t)->toBe('0');
 });
