@@ -56,12 +56,23 @@ class Conversation extends Model
     }
 
     /**
-     * Puts the public id in the log context: every log record of the rest of the request or run carries it as
-     * `conversation_id` (ADR 0073). The Context facade is scoped, so Octane drops it after the request.
+     * The value that stands for a conversation in logs and queued job payloads: the first 16 hex characters of the
+     * SHA-256 of its public id (ADR 0073). The public id is the conversation's only credential (ADR 0057), so it never
+     * enters a log; support derives this value from a public id to search the logs.
+     */
+    public static function logId(string $publicId): string
+    {
+        return substr(hash('sha256', $publicId), 0, 16);
+    }
+
+    /**
+     * Puts the log correlation value of the conversation in the log context: every log record of the rest of the
+     * request or run carries it as `conversation_id` (ADR 0073). The Context facade is scoped, so Octane drops it
+     * after the request.
      */
     public function markLogContext(): self
     {
-        Context::add('conversation_id', $this->public_id);
+        Context::add('conversation_id', self::logId($this->public_id));
 
         return $this;
     }
