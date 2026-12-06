@@ -126,6 +126,6 @@ class OutboxRelay
         $max = config()->integer('outbox.backoff_max_seconds');
 
         // The exponent is capped: 2^62 would overflow an int on a long outage.
-        return min($max, config()->integer('outbox.backoff_base_seconds') * (2 ** min($attempts - 1, 20)));
+        return min($max, config()->integer('outbox.backoff_base_seconds') * (int) (2 ** min($attempts - 1, 20)));
     }
 }
