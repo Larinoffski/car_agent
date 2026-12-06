@@ -43,7 +43,7 @@ final readonly class RelevanceRule
                 return new self($spec);
             }
             if (! in_array($column, self::COLUMNS, true)) {
-                $fail('column ['.(is_scalar($column) ? $column : 'non-scalar').'] is not one of year, '.implode(', ', self::COLUMNS));
+                $fail('column ['.(is_scalar($column) ? (string) $column : 'non-scalar').'] is not one of year, '.implode(', ', self::COLUMNS));
             }
             $in = $spec['in'] ?? null;
             if (array_keys($spec) !== ['column', 'in'] || ! is_array($in) || $in === [] || array_filter($in, 'is_string') !== $in) {
