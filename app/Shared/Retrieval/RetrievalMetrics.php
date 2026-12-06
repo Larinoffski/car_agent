@@ -52,13 +52,13 @@ class RetrievalMetrics
         $dcg = 0.0;
         foreach (self::top($ranked, $k) as $i => $id) {
             if (isset($relevant[$id])) {
-                $dcg += 1 / log($i + 2, 2);
+                $dcg += 1.0 / log($i + 2, 2);
             }
         }
 
         $ideal = 0.0;
         for ($i = 0; $i < min($k, count($relevant)); $i++) {
-            $ideal += 1 / log($i + 2, 2);
+            $ideal += 1.0 / log($i + 2, 2);
         }
 
         return $dcg / $ideal;

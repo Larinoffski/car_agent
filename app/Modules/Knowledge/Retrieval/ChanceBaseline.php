@@ -19,7 +19,7 @@ final class ChanceBaseline
     public static function expected(int $pool, int $relevant, int $documentChunks, int $k): array
     {
         $k = min($k, $pool);
-        $documentHit = $documentChunks <= 0 ? 0.0 : 1 - self::choose($pool - $documentChunks, $k) / self::choose($pool, $k);
+        $documentHit = $documentChunks <= 0 ? 0.0 : 1.0 - self::choose($pool - $documentChunks, $k) / self::choose($pool, $k);
 
         if ($relevant <= 0) {
             return ['recall' => 0.0, 'rr' => 0.0, 'ndcg' => 0.0, 'documentHit' => $documentHit];
@@ -31,19 +31,19 @@ final class ChanceBaseline
         $rr = 0.0;
         $noneBefore = 1.0;
         for ($i = 1; $i <= $k; $i++) {
-            $atRank = $relevant / $pool;
+            $atRank = (float) $relevant / (float) $pool;
             $dcg += $atRank / log($i + 1, 2);
-            $rr += $noneBefore * ($relevant / ($pool - $i + 1)) / $i;
-            $noneBefore *= ($pool - $relevant - ($i - 1)) / ($pool - ($i - 1));
+            $rr += $noneBefore * ((float) $relevant / (float) ($pool - $i + 1)) / (float) $i;
+            $noneBefore *= (float) ($pool - $relevant - ($i - 1)) / (float) ($pool - ($i - 1));
         }
 
         $ideal = 0.0;
         for ($i = 1; $i <= min($k, $relevant); $i++) {
-            $ideal += 1 / log($i + 1, 2);
+            $ideal += 1.0 / log($i + 1, 2);
         }
 
         return [
-            'recall' => ($k * $relevant / $pool) / min($k, $relevant),
+            'recall' => ((float) ($k * $relevant) / (float) $pool) / (float) min($k, $relevant),
             'rr' => $rr,
             'ndcg' => $dcg / $ideal,
             'documentHit' => $documentHit,
@@ -58,7 +58,7 @@ final class ChanceBaseline
 
         $result = 1.0;
         for ($i = 1; $i <= $k; $i++) {
-            $result *= ($n - $k + $i) / $i;
+            $result *= (float) ($n - $k + $i) / (float) $i;
         }
 
         return $result;
