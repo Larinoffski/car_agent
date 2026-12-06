@@ -92,7 +92,7 @@ class RetrievalEvalCommand extends Command
                 }
                 $started = hrtime(true);
                 $hits = $search->search($mode, $query->query, self::K, $query->filters);
-                $milliseconds = (hrtime(true) - $started) / 1e6;
+                $milliseconds = (float) (hrtime(true) - $started) / 1e6;
 
                 $ranked = array_map(static fn (ListingSearchHit $hit): int => $hit->listing->id, $hits);
                 $ids = $relevant[$query->id];
@@ -133,14 +133,14 @@ class RetrievalEvalCommand extends Command
      */
     private function row(SearchMode $mode, string $class, array $group, bool $withLatency): array
     {
-        $mean = static fn (string $key): float => array_sum(array_column($group, $key)) / count($group);
+        $mean = static fn (string $key): float => (float) array_sum(array_column($group, $key)) / (float) count($group);
         $row = [$mode->value, $class, (string) count($group), (string) array_sum(array_column($group, 'empty')), sprintf('%.3f', $mean('recall')), sprintf('%.3f', $mean('rr')), sprintf('%.3f', $mean('ndcg'))];
 
         if ($withLatency) {
             $times = array_column($group, 'ms');
             sort($times);
             $n = count($times);
-            $row[] = sprintf('%.2f', $n % 2 === 1 ? $times[intdiv($n, 2)] : ($times[$n / 2 - 1] + $times[$n / 2]) / 2);
+            $row[] = sprintf('%.2f', $n % 2 === 1 ? $times[intdiv($n, 2)] : ($times[intdiv($n, 2) - 1] + $times[intdiv($n, 2)]) / 2.0);
         }
 
         return $row;
