@@ -14,7 +14,9 @@ use Laravel\Scout\Engines\Engine;
 final class ElasticsearchScoutEngine extends Engine
 {
     /**
-     * @param  Collection<int, Model>  $models
+     * @phpstan-param  Collection<int, Model>  $models
+     *
+     * @psalm-param Collection $models
      */
     public function update($models): void
     {
@@ -22,7 +24,9 @@ final class ElasticsearchScoutEngine extends Engine
     }
 
     /**
-     * @param  Collection<int, Model>  $models
+     * @phpstan-param  Collection<int, Model>  $models
+     *
+     * @psalm-param Collection $models
      */
     public function delete($models): void
     {
@@ -77,7 +81,9 @@ final class ElasticsearchScoutEngine extends Engine
     }
 
     /**
-     * @param  array<string, mixed>  $options
+     * @phpstan-param  array<string, mixed>  $options
+     *
+     * @psalm-param array $options
      */
     public function createIndex($name, array $options = []): never
     {
