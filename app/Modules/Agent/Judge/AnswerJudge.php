@@ -72,7 +72,7 @@ final readonly class AnswerJudge
         // No run bounds this call, so the judge has a deadline of its own for the retries of the client (ADR 0065).
         $previous = [$this->trace->purpose, $this->trace->deadline];
         $this->trace->purpose = LlmTraceContext::PURPOSE_JUDGE;
-        $this->trace->deadline = $this->clock->now() + config()->integer('agent.judge.timeout_seconds');
+        $this->trace->deadline = $this->clock->now() + (float) config()->integer('agent.judge.timeout_seconds');
         try {
             $response = $this->llm->chat($request);
         } finally {

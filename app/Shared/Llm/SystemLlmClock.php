@@ -7,18 +7,18 @@ final class SystemLlmClock implements LlmClock
 {
     public function now(): float
     {
-        return hrtime(true) / 1e9;
+        return (float) hrtime(true) / 1e9;
     }
 
     public function sleep(float $seconds): void
     {
         if ($seconds > 0) {
-            usleep((int) round($seconds * 1_000_000));
+            usleep((int) round($seconds * 1_000_000.0));
         }
     }
 
     public function jitter(): float
     {
-        return mt_rand() / (mt_getrandmax() + 1);
+        return (float) mt_rand() / ((float) mt_getrandmax() + 1.0);
     }
 }

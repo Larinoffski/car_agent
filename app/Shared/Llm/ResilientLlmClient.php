@@ -85,7 +85,7 @@ final readonly class ResilientLlmClient implements LlmClient
             return min($cap, $asked);
         }
 
-        $backoff = min($cap, $this->settings->baseDelaySeconds * 2 ** ($attempt - 1));
+        $backoff = min($cap, $this->settings->baseDelaySeconds * 2.0 ** ($attempt - 1));
 
         return $backoff * (0.5 + 0.5 * $this->clock->jitter());
     }
