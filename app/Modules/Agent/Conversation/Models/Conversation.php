@@ -62,7 +62,7 @@ class Conversation extends Model
         return $this->lastPosition($this->toolCalls());
     }
 
-    /** @param  HasMany<covariant ConversationMessage|ConversationToolCall, $this>  $rows */
+    /** @param  HasMany<ConversationMessage, $this>|HasMany<ConversationToolCall, $this>  $rows */
     private function lastPosition(HasMany $rows): int
     {
         $last = $rows->max('position');
