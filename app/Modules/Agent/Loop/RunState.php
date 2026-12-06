@@ -54,11 +54,11 @@ final class RunState
 
     public function elapsedSeconds(): float
     {
-        return (hrtime(true) - $this->startedAt) / 1e9;
+        return (float) (hrtime(true) - $this->startedAt) / 1e9;
     }
 
     public function elapsedMs(): int
     {
-        return (int) ($this->elapsedSeconds() * 1000);
+        return (int) ($this->elapsedSeconds() * 1000.0);
     }
 }
