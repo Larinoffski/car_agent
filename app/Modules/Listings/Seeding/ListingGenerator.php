@@ -114,7 +114,7 @@ final class ListingGenerator
 
     private function priceCents(Randomizer $random, CatalogueEntry $entry, FuelType $fuel, int $age): int
     {
-        $value = $entry->msrpDollars * 0.87 ** $age * $random->getFloat(0.9, 1.1);
+        $value = (float) $entry->msrpDollars * 0.87 ** $age * $random->getFloat(0.9, 1.1);
         $value *= match ($fuel) {
             FuelType::Electric, FuelType::PlugInHybrid => 1.08,
             FuelType::Diesel => 1.05,
@@ -122,7 +122,7 @@ final class ListingGenerator
         };
 
         // Whole fifty-dollar steps, never below 1500 dollars.
-        return max(30, (int) round($value / 50)) * 5000;
+        return max(30, (int) round($value / 50.0)) * 5000;
     }
 
     private function anchor(): DateTimeImmutable
