@@ -124,7 +124,7 @@ class VectorBenchmarkCommand extends Command
         foreach ($queries as $i => $vector) {
             $started = hrtime(true);
             $exact[$i] = $this->exactScores($db, $vector, []);
-            $exactMs[] = (hrtime(true) - $started) / 1e6;
+            $exactMs[] = (float) (hrtime(true) - $started) / 1e6;
         }
 
         $builds = [...self::ALTERNATIVE_BUILDS, $default];
@@ -147,11 +147,11 @@ class VectorBenchmarkCommand extends Command
                 foreach ($queries as $i => $vector) {
                     $started = hrtime(true);
                     $found = $store->nearest('listings', $vector, self::K);
-                    $latencies[] = (hrtime(true) - $started) / 1e6;
+                    $latencies[] = (float) (hrtime(true) - $started) / 1e6;
                     $recalls[] = $this->recall($exact[$i], $found);
                 }
 
-                $recallRows[] = [$this->label($build, $default), (string) $efSearch, sprintf('%.3f', array_sum($recalls) / count($recalls)), $this->ms($this->median($latencies)), $this->ms($this->percentile($latencies, 95))];
+                $recallRows[] = [$this->label($build, $default), (string) $efSearch, sprintf('%.3f', (float) array_sum($recalls) / (float) count($recalls)), $this->ms($this->median($latencies)), $this->ms($this->percentile($latencies, 95))];
             }
         }
 
@@ -181,7 +181,7 @@ class VectorBenchmarkCommand extends Command
         foreach ($queries as $i => $vector) {
             $started = hrtime(true);
             $exact[$i] = $this->exactScores($db, $vector, $filter);
-            $exactMs[] = (hrtime(true) - $started) / 1e6;
+            $exactMs[] = (float) (hrtime(true) - $started) / 1e6;
         }
 
         $rows = [];
@@ -197,12 +197,12 @@ class VectorBenchmarkCommand extends Command
             foreach ($queries as $i => $vector) {
                 $started = hrtime(true);
                 $found = $store->nearest('listings', $vector, self::K, $filter);
-                $latencies[] = (hrtime(true) - $started) / 1e6;
+                $latencies[] = (float) (hrtime(true) - $started) / 1e6;
                 $returned[] = count($found);
                 $recalls[] = $this->recall($exact[$i], $found);
             }
 
-            $rows[] = [$mode, sprintf('%.2f', array_sum($returned) / count($returned)), (string) min([...$returned, self::K]), sprintf('%.3f', array_sum($recalls) / count($recalls)), $this->ms($this->median($latencies)), $this->ms($this->percentile($latencies, 95))];
+            $rows[] = [$mode, sprintf('%.2f', (float) array_sum($returned) / (float) count($returned)), (string) min([...$returned, self::K]), sprintf('%.3f', (float) array_sum($recalls) / (float) count($recalls)), $this->ms($this->median($latencies)), $this->ms($this->percentile($latencies, 95))];
         }
 
         $this->line(sprintf('## Filtered search: make = %s, body_type = %s, status = active (%d matching rows), limit %d, ef_search %d, index %s', $make, $bodyType, $matching, self::K, $efSearch, $this->label($default, $default)));
@@ -303,7 +303,7 @@ class VectorBenchmarkCommand extends Command
             self::INDEX, $build['m'], $build['ef_construction'],
         ));
 
-        return (hrtime(true) - $started) / 1e9;
+        return (float) (hrtime(true) - $started) / 1e9;
     }
 
     /**
@@ -358,7 +358,7 @@ class VectorBenchmarkCommand extends Command
         sort($values);
         $n = count($values);
 
-        return $n % 2 === 1 ? $values[intdiv($n, 2)] : ($values[$n / 2 - 1] + $values[$n / 2]) / 2;
+        return $n % 2 === 1 ? $values[intdiv($n, 2)] : ($values[intdiv($n, 2) - 1] + $values[intdiv($n, 2)]) / 2.0;
     }
 
     /**
@@ -370,7 +370,7 @@ class VectorBenchmarkCommand extends Command
     {
         sort($values);
 
-        return $values[max(0, (int) ceil($percent / 100 * count($values)) - 1)];
+        return $values[max(0, (int) ceil((float) $percent / 100.0 * (float) count($values)) - 1)];
     }
 
     private function ms(float $value): string
