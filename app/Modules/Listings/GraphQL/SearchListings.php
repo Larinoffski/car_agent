@@ -99,7 +99,7 @@ final class SearchListings
     }
 
     /**
-     * @param  array{make: ?string, model: ?string, body_type: ?string, transmission: ?string, fuel_type: ?string, dealer_id: ?int}  $input
+     * @param  array{q?: string, mode?: string, limit?: int, make: ?string, model: ?string, body_type: ?string, transmission: ?string, fuel_type: ?string, dealer_id: ?int}  $input
      * @return array<string, string|int>
      */
     private function filters(array $input): array
