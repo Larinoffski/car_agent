@@ -69,7 +69,7 @@ final class StructuredLogFormatter extends JsonFormatter
     /** Replaces invalid UTF-8 and cuts the text to MAX_STRING_CHARS, with a marker that says how much was dropped. */
     private function cut(string $text): string
     {
-        $text = mb_convert_encoding($text, 'UTF-8', 'UTF-8');
+        $text = (string) mb_convert_encoding($text, 'UTF-8', 'UTF-8');
         $length = mb_strlen($text);
 
         return $length > self::MAX_STRING_CHARS
