@@ -153,7 +153,7 @@ class RetrievalEvalCommand extends Command
                 $classes = [];
                 foreach (GoldenSet::CLASSES as $class) {
                     $group = array_filter($results, static fn (QuestionResult $r): bool => $r->class === $class);
-                    $classes[] = $group === [] ? '-' : sprintf('%.3f', array_sum(array_map(static fn (QuestionResult $r): float => $r->recall, $group)) / count($group));
+                    $classes[] = $group === [] ? '-' : sprintf('%.3f', (float) array_sum(array_map(static fn (QuestionResult $r): float => $r->recall, $group)) / (float) count($group));
                 }
                 $perClass[] = [(string) $size, (string) $overlap, $mode, ...$classes];
             }
@@ -256,7 +256,7 @@ class RetrievalEvalCommand extends Command
     private function summary(array $group, bool $withCount = true): array
     {
         $count = count($group);
-        $mean = static fn (callable $value): float => array_sum(array_map($value, $group)) / $count;
+        $mean = static fn (callable $value): float => (float) array_sum(array_map($value, $group)) / (float) $count;
         $unanswerable = count(array_filter($group, static fn (QuestionResult $r): bool => $r->unanswerable));
 
         return [
