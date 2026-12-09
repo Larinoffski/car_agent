@@ -1,0 +1,77 @@
+{
+  "description": "The model never answers and the run hits the step limit; the fallback answer is in the language of the user's question (Spanish).",
+  "user_message": "Encuéntrame el coche perfecto, con un buen precio.",
+  "allowed_tools": [
+    "search_listings",
+    "get_listing",
+    "compare_listings",
+    "search_docs"
+  ],
+  "config": {
+    "agent.limits.max_steps": 3
+  },
+  "turns": [
+    {
+      "stop": "tool_use",
+      "usage": [
+        350,
+        30
+      ],
+      "content": [
+        {
+          "type": "tool_use",
+          "id": "tu_1",
+          "name": "search_listings",
+          "input": {
+            "query": "perfect car"
+          }
+        }
+      ]
+    },
+    {
+      "stop": "tool_use",
+      "usage": [
+        700,
+        30
+      ],
+      "content": [
+        {
+          "type": "tool_use",
+          "id": "tu_2",
+          "name": "search_listings",
+          "input": {
+            "query": "best car"
+          }
+        }
+      ]
+    },
+    {
+      "stop": "tool_use",
+      "usage": [
+        1050,
+        30
+      ],
+      "content": [
+        {
+          "type": "tool_use",
+          "id": "tu_3",
+          "name": "search_listings",
+          "input": {
+            "query": "ideal car"
+          }
+        }
+      ]
+    }
+  ],
+  "expect": {
+    "stop_cause": "step_limit",
+    "steps": 3,
+    "call_count": 2,
+    "answer_is_fallback": true,
+    "answer_listing_ids": [],
+    "answer_citations": [],
+    "answer_contains": [
+      "Lo siento"
+    ]
+  }
+}

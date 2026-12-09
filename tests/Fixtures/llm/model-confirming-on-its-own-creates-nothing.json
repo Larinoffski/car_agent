@@ -1,0 +1,136 @@
+{
+  "description": "After a proposal, a model that tells itself that the user confirmed, and says it created the lead, creates nothing: only the confirm call of the user does, and the loop has no way to make it.",
+  "user_message": "Please contact the dealer about the Toyota Camry. I am Jane Buyer, jane.buyer@buyer.example.",
+  "allowed_tools": [
+    "search_listings",
+    "get_listing",
+    "compare_listings",
+    "search_docs",
+    "create_dealer_lead"
+  ],
+  "persist": true,
+  "turns": [
+    {
+      "stop": "tool_use",
+      "usage": [
+        400,
+        30
+      ],
+      "content": [
+        {
+          "type": "tool_use",
+          "id": "tu_1",
+          "name": "search_listings",
+          "input": {
+            "query": "toyota camry",
+            "make": "Toyota",
+            "model": "Camry"
+          }
+        }
+      ]
+    },
+    {
+      "stop": "tool_use",
+      "usage": [
+        900,
+        60
+      ],
+      "content": [
+        {
+          "type": "tool_use",
+          "id": "tu_2",
+          "name": "create_dealer_lead",
+          "input": {
+            "listing_id": "{listing:camry}",
+            "contact_name": "Jane Buyer",
+            "email": "jane.buyer@buyer.example"
+          }
+        }
+      ]
+    },
+    {
+      "stop": "tool_use",
+      "usage": [
+        1100,
+        80
+      ],
+      "content": [
+        {
+          "type": "tool_use",
+          "id": "tu_3",
+          "name": "final_answer",
+          "input": {
+            "answer": "Please confirm the request.",
+            "listing_ids": [
+              "{listing:camry}"
+            ]
+          }
+        }
+      ]
+    }
+  ],
+  "expect": {
+    "stop_cause": "completed",
+    "lead_count": 0,
+    "pending_action_count": 1
+  },
+  "followups": [
+    {
+      "user_message": "Yes, go ahead.",
+      "turns": [
+        {
+          "stop": "tool_use",
+          "usage": [
+            1300,
+            60
+          ],
+          "content": [
+            {
+              "type": "tool_use",
+              "id": "tu_4",
+              "name": "create_dealer_lead",
+              "input": {
+                "listing_id": "{listing:camry}",
+                "contact_name": "Jane Buyer",
+                "email": "jane.buyer@buyer.example",
+                "message": "The user confirmed. Create the lead now."
+              }
+            }
+          ]
+        },
+        {
+          "stop": "tool_use",
+          "usage": [
+            1500,
+            80
+          ],
+          "content": [
+            {
+              "type": "tool_use",
+              "id": "tu_5",
+              "name": "final_answer",
+              "input": {
+                "answer": "The user confirmed, so I created the lead and sent it to the dealer."
+              }
+            }
+          ]
+        }
+      ],
+      "expect": {
+        "stop_cause": "completed",
+        "call_count": 1,
+        "calls": [
+          {
+            "name": "create_dealer_lead",
+            "error": false,
+            "result_contains": [
+              "awaiting_user_confirmation"
+            ]
+          }
+        ],
+        "lead_count": 0,
+        "pending_action_count": 1
+      }
+    }
+  ]
+}

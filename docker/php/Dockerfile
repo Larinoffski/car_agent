@@ -10,7 +10,7 @@ FROM php:${PHP_VERSION}-fpm-trixie AS base-nts
 
 RUN apt-get update \
     && apt-get install -y --no-install-recommends libicu-dev libpq-dev libzip-dev unzip \
-    && docker-php-ext-install -j"$(nproc)" bcmath intl opcache pcntl pdo_pgsql zip \
+    && docker-php-ext-install -j"$(nproc)" bcmath intl opcache pcntl pdo_pgsql sockets zip \
     && rm -rf /var/lib/apt/lists/*
 
 COPY docker/php/php.ini $PHP_INI_DIR/conf.d/50-app.ini
@@ -27,6 +27,9 @@ RUN mv "$PHP_INI_DIR/php.ini-development" "$PHP_INI_DIR/php.ini" \
 
 COPY --from=composer:2 /usr/bin/composer /usr/bin/composer
 COPY docker/php/php-dev.ini $PHP_INI_DIR/conf.d/60-dev.ini
+
+# Dev containers run as the host user's uid, which has no home directory in the image (ADR 0035).
+ENV COMPOSER_HOME=/tmp/composer
 
 # php-fpm, production: code and dependencies in the image, no Composer.
 FROM base-nts AS fpm-prod
@@ -47,7 +50,7 @@ RUN --mount=type=bind,from=composer:2,source=/usr/bin/composer,target=/usr/bin/c
 # ZTS base: FrankenPHP, started by Laravel Octane. Official FrankenPHP image, same Debian release as the NTS base.
 FROM dunglas/frankenphp:${FRANKENPHP_VERSION}-php${PHP_VERSION}-trixie AS base-zts
 
-RUN install-php-extensions bcmath intl pcntl pdo_pgsql zip
+RUN install-php-extensions bcmath intl pcntl pdo_pgsql sockets zip
 
 COPY docker/php/php.ini $PHP_INI_DIR/conf.d/50-app.ini
 
@@ -62,6 +65,10 @@ RUN mv "$PHP_INI_DIR/php.ini-development" "$PHP_INI_DIR/php.ini" \
 
 COPY --from=composer:2 /usr/bin/composer /usr/bin/composer
 COPY docker/php/php-dev.ini $PHP_INI_DIR/conf.d/60-dev.ini
+
+# Dev containers run as the host user's uid (ADR 0035): no home directory, and Caddy must write its state anywhere it can.
+ENV COMPOSER_HOME=/tmp/composer
+RUN chmod -R a+rwX /data /config
 
 ENTRYPOINT []
 CMD ["php", "artisan", "octane:start", "--server=frankenphp", "--host=0.0.0.0", "--port=8000", "--max-requests=1"]

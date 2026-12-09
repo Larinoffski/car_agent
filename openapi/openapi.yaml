@@ -2,6 +2,10 @@ openapi: 3.1.0
 info:
   title: car_agent API
   version: 0.1.0
+  description: |
+    Every response of `/api/*` and `/graphql`, errors included, carries an `X-Request-Id` header. The client may send
+    its own: 1 to 64 characters of letters, digits, `.`, `_` and `-`; anything else is ignored and a UUID is generated.
+    The id is in every log line and every model-call trace row of the request, so a report of a problem can quote it.
 servers:
   - url: http://localhost:8080
 paths:
@@ -19,3 +23,812 @@ paths:
                 type: string
         "500":
           description: The application failed to boot.
+  /api/v1/listings:
+    get:
+      summary: List active listings
+      description: |
+        Returns active listings only, each with its dealer embedded. The list is cursor-paginated: follow
+        `links.next` (or pass `meta.next_cursor` as `cursor`) until `meta.next_cursor` is null. Every filter
+        is optional and filters combine with AND. `make` and `model` are exact, case-sensitive matches.
+        Ties in the sort key are broken by `id`, so pages never repeat or skip a listing.
+      operationId: listListings
+      tags: [Listings]
+      parameters:
+        - name: make
+          in: query
+          description: Must not contain a NUL byte and must be valid UTF-8.
+          schema: { type: string, maxLength: 64 }
+          example: Toyota
+        - name: model
+          in: query
+          description: Must not contain a NUL byte and must be valid UTF-8.
+          schema: { type: string, maxLength: 64 }
+          example: RAV4
+        - name: year_min
+          in: query
+          schema: { type: integer, minimum: 1900, maximum: 2100 }
+        - name: year_max
+          in: query
+          description: Must not be lower than `year_min`.
+          schema: { type: integer, minimum: 1900, maximum: 2100 }
+        - name: price_min
+          in: query
+          description: Minimum price in cents.
+          schema: { type: integer, minimum: 0 }
+        - name: price_max
+          in: query
+          description: Maximum price in cents. Must not be lower than `price_min`.
+          schema: { type: integer, minimum: 0 }
+        - name: mileage_max
+          in: query
+          description: Maximum mileage in kilometres.
+          schema: { type: integer, minimum: 0 }
+        - name: body_type
+          in: query
+          schema: { $ref: "#/components/schemas/BodyType" }
+        - name: transmission
+          in: query
+          schema: { $ref: "#/components/schemas/Transmission" }
+        - name: fuel_type
+          in: query
+          schema: { $ref: "#/components/schemas/FuelType" }
+        - name: dealer_id
+          in: query
+          schema: { type: integer, minimum: 1 }
+        - name: sort
+          in: query
+          description: |
+            `newest` orders by creation time, latest first; `price_asc` and `price_desc` order by price.
+          schema:
+            type: string
+            enum: [newest, price_asc, price_desc]
+            default: newest
+        - name: cursor
+          in: query
+          description: |
+            Opaque cursor taken from `meta.next_cursor` or `meta.prev_cursor` of a previous response. It is only
+            valid with the `sort` it came from; any other value is a 422.
+          schema: { type: string, maxLength: 2048 }
+        - name: per_page
+          in: query
+          schema: { type: integer, minimum: 1, maximum: 100, default: 20 }
+      responses:
+        "200":
+          description: One page of listings.
+          content:
+            application/json:
+              schema: { $ref: "#/components/schemas/ListingPage" }
+        "422":
+          description: A query parameter is invalid.
+          content:
+            application/json:
+              schema: { $ref: "#/components/schemas/ValidationError" }
+        "500":
+          $ref: "#/components/responses/ServerError"
+  /api/v1/listings/search:
+    get:
+      summary: Search active listings by a text query
+      description: |
+        Returns the active listings that best match the text `q`, best first, each with its dealer embedded and a
+        `score`. `mode` chooses how they are matched:
+
+        - `fulltext`: PostgreSQL full-text search over the title, make, model and description (English stemming,
+          the title weighs most). `score` is the text rank (`ts_rank`).
+        - `vector`: the query is embedded and the listings whose embedding is closest by cosine similarity are
+          returned; listings that are not embedded yet are not found. `score` is the cosine similarity, 0 to 1.
+        - `hybrid` (the default): the best matches of both lists are fused with Reciprocal Rank Fusion. `score` is
+          the fused rank score, the sum of `1 / (k + rank)` over the lists the listing is in (`k` is 60 by
+          default), so it is small (at most `2 / (k + 1)`).
+
+        `lang` is the language of the query (`en` by default). `en` searches the listings, as written. `fr` and `es`
+        search the translations of the listings into that language, made at write time by `listings:translate`: the
+        full-text list uses the text search configuration of the language (`french`, `spanish`), the vector list the
+        embeddings of the translations, and the filters, the `active` rule and the `score` mean the same as in
+        English. Each hit then carries the translation that matched in `translation`; `title` and `description` stay
+        the English original. A listing that has no translation in the language is not found by a search in it. The
+        translations of this deployment come from a glossary stand-in for machine translation (not fluent text).
+
+        Scores are comparable within one response only, never between modes. The mode that answered is returned
+        in `meta.mode`, the language that was searched in `meta.lang`. There is no pagination: the response holds at most `limit` listings. Filters are optional,
+        exact and combine with AND, in every mode. A `q` without any letter or digit has nothing to match and
+        gives an empty `data`. Every call runs a query (and, but for `fulltext`, the embedder), so the endpoint is
+        rate limited per client address (60 requests a minute by default): beyond that it answers 429 with a
+        `Retry-After` header. `hybrid` is computed in PostgreSQL: with another vector store than `pgvector` it
+        answers 500.
+      operationId: searchListings
+      tags: [Listings]
+      parameters:
+        - name: q
+          in: query
+          required: true
+          description: Free text. Must not contain a NUL byte and must be valid UTF-8.
+          schema: { type: string, minLength: 1, maxLength: 200 }
+          example: family SUV with all-wheel drive and a hybrid engine
+        - name: mode
+          in: query
+          description: How the listings are matched; see the description of the operation.
+          schema: { $ref: "#/components/schemas/SearchMode" }
+        - name: lang
+          in: query
+          description: The language of `q`; see the description of the operation.
+          schema: { $ref: "#/components/schemas/Language" }
+        - name: limit
+          in: query
+          schema: { type: integer, minimum: 1, maximum: 50, default: 10 }
+        - name: make
+          in: query
+          description: Must not contain a NUL byte and must be valid UTF-8.
+          schema: { type: string, maxLength: 64 }
+          example: Toyota
+        - name: model
+          in: query
+          description: Must not contain a NUL byte and must be valid UTF-8.
+          schema: { type: string, maxLength: 64 }
+          example: RAV4
+        - name: body_type
+          in: query
+          schema: { $ref: "#/components/schemas/BodyType" }
+        - name: transmission
+          in: query
+          schema: { $ref: "#/components/schemas/Transmission" }
+        - name: fuel_type
+          in: query
+          schema: { $ref: "#/components/schemas/FuelType" }
+        - name: dealer_id
+          in: query
+          schema: { type: integer, minimum: 1 }
+      responses:
+        "200":
+          description: The best matches, best first.
+          content:
+            application/json:
+              schema:
+                type: object
+                required: [data, meta]
+                properties:
+                  data:
+                    type: array
+                    items: { $ref: "#/components/schemas/ListingHit" }
+                  meta:
+                    type: object
+                    required: [mode, lang]
+                    properties:
+                      mode: { $ref: "#/components/schemas/SearchMode" }
+                      lang: { $ref: "#/components/schemas/Language" }
+        "422":
+          description: A query parameter is missing or invalid.
+          content:
+            application/json:
+              schema: { $ref: "#/components/schemas/ValidationError" }
+        "429":
+          $ref: "#/components/responses/TooManyRequests"
+        "500":
+          description: |
+            Unexpected server error. It is also the answer to `mode=hybrid` (the default mode) when the server runs with
+            another vector store than `pgvector`: hybrid search is computed in PostgreSQL and fails loudly instead of
+            degrading. Such a deployment must send `mode=fulltext` or `mode=vector` explicitly.
+          content:
+            application/json:
+              schema: { $ref: "#/components/schemas/Error" }
+  /api/v1/listings/{id}:
+    get:
+      summary: Get one listing
+      description: Returns a listing with its dealer. Sold listings are returned too.
+      operationId: getListing
+      tags: [Listings]
+      parameters:
+        - name: id
+          in: path
+          required: true
+          schema: { type: integer, minimum: 1 }
+      responses:
+        "200":
+          description: The listing.
+          content:
+            application/json:
+              schema:
+                type: object
+                required: [data]
+                properties:
+                  data: { $ref: "#/components/schemas/Listing" }
+        "404":
+          description: No listing has this id.
+          content:
+            application/json:
+              schema: { $ref: "#/components/schemas/Error" }
+        "500":
+          $ref: "#/components/responses/ServerError"
+  /api/v1/knowledge/search:
+    get:
+      summary: Retrieve passages of dealer documents that answer a question
+      description: |
+        Returns the passages of dealer documents (warranty, trade-in, financing, service and returns policies) that
+        best match the text `q`, best first. Each passage carries the `citation` that locates it: the document, its
+        dealer and topic, the position of the chunk in the document and the character offsets of the passage in the
+        body of the document (`start_offset` from 0, `end_offset` exclusive, counted in characters, not bytes) and the
+        SHA-256 of that body (`content_hash`), so a client can check the passage against the document and detect that
+        the document was edited after it was indexed. `mode` chooses how chunks are matched:
+
+        - `fulltext`: PostgreSQL full-text search over the text of the chunks. `score` is the text rank (`ts_rank`).
+        - `vector`: the question is embedded and the chunks whose embedding is closest by cosine similarity are
+          returned; chunks without an embedding are not found. `score` is the cosine similarity, 0 to 1. The nearest
+          chunks are returned however far they are: there is no similarity threshold.
+        - `hybrid` (the default): the best matches of both lists are fused with Reciprocal Rank Fusion. `score` is the
+          fused rank score, the sum of `1 / (k + rank)` over the lists the chunk is in, so it is small (at most
+          `2 / (k + 1)`).
+
+        Scores are comparable within one response only, never between modes. The mode that answered is returned in
+        `meta.mode`. Chunks of one document can overlap; of two result chunks that share text only the better
+        ranked is returned, so no passage repeats text of another one of the same document. The filters are
+        optional, exact and combine with AND. A `q` without any letter or digit has nothing to match and gives an
+        empty `data` in `fulltext` and `hybrid` mode. Every call runs a query and the embedder, so the endpoint is
+        rate limited per client address (60 requests a minute by default, counted apart from the listing search):
+        beyond that it answers 429 with a `Retry-After` header. The vector and hybrid lists are computed in
+        PostgreSQL: with another vector store than `pgvector` the modes `vector` and `hybrid` (the default) answer 500
+        and only `fulltext` works.
+      operationId: searchKnowledge
+      tags: [Knowledge]
+      parameters:
+        - name: q
+          in: query
+          required: true
+          description: A question or keywords. Must not contain a NUL byte and must be valid UTF-8.
+          schema: { type: string, minLength: 1, maxLength: 200 }
+          example: How long is the powertrain warranty?
+        - name: mode
+          in: query
+          description: How the chunks are matched; see the description of the operation.
+          schema: { $ref: "#/components/schemas/RetrievalMode" }
+        - name: limit
+          in: query
+          schema: { type: integer, minimum: 1, maximum: 20, default: 5 }
+        - name: dealer_id
+          in: query
+          description: Only documents of this dealer.
+          schema: { type: integer, minimum: 1 }
+        - name: topic
+          in: query
+          description: Only documents about this topic.
+          schema: { $ref: "#/components/schemas/DocumentTopic" }
+      responses:
+        "200":
+          description: The best passages, best first.
+          content:
+            application/json:
+              schema:
+                type: object
+                required: [data, meta]
+                properties:
+                  data:
+                    type: array
+                    items: { $ref: "#/components/schemas/Passage" }
+                  meta:
+                    type: object
+                    required: [mode]
+                    properties:
+                      mode: { $ref: "#/components/schemas/RetrievalMode" }
+        "422":
+          description: A query parameter is missing or invalid.
+          content:
+            application/json:
+              schema: { $ref: "#/components/schemas/ValidationError" }
+        "429":
+          $ref: "#/components/responses/TooManyRequests"
+        "500":
+          description: |
+            Unexpected server error. It is also the answer to `mode=hybrid` (the default mode) and `mode=vector` when
+            the server runs with another vector store than `pgvector`: those lists are computed in PostgreSQL and fail
+            loudly instead of degrading. Such a deployment must send `mode=fulltext` explicitly.
+          content:
+            application/json:
+              schema: { $ref: "#/components/schemas/Error" }
+  /api/v1/chat:
+    post:
+      summary: Send a message to the assistant
+      description: |
+        Runs the agent on `message` and returns its grounded answer. Without `conversation_id` a new conversation is
+        created and its id returned in `conversation_id`; with it, the message continues that conversation, which the
+        assistant remembers (the most recent part of it, within a character budget). The assistant may search listings,
+        read their details, compare them, search dealer documents and propose a request to a dealer.
+
+        `listing_ids` and `citations` hold only what the assistant's tools returned in this conversation; anything else
+        the model named is removed. `citations` have the shape of the knowledge search. A request to a dealer is never
+        sent because the assistant said so: when the user asked for one, the response carries it as `pending_action`, a
+        proposal that is carried out only when the user confirms it with
+        `POST /api/v1/chat/{conversation_id}/actions/{action_id}/confirm`. `pending_action` is the proposal that waits
+        for the user now (not expired), or null.
+
+        `stop_cause` is `completed` when the model answered. Any other value (`step_limit`, `token_budget`, `timeout`,
+        `max_tokens`, `empty_response`, `provider_error`, `cost_limit`) means the run ended early and `answer` is a fixed apology;
+        the turn is stored anyway. The conversation id is the only credential of a conversation: whoever has it can
+        read and continue it. An id that is unknown or not a UUID is a 404 with the same body. Every call can cost
+        several model calls, so the endpoint is rate limited per client address (10 requests a minute by default,
+        counted apart from the searches): beyond that it answers 429 with a `Retry-After` header.
+
+        One conversation runs one turn at a time. While a turn of the conversation is running, another message,
+        confirmation or decline for it is not queued: it is answered at once with
+        409 and a `Retry-After` header, and the client sends it again. If a turn is still marked as running after the
+        server's time ceiling and another request took the conversation over, the first one is not stored and also
+        answers 409. A conversation holds at most 50 turns (`agent.chat.max_turns`), because every turn sends the stored
+        history to the model: the next message answers 422 and the client starts a new conversation.
+
+        A conversation also has a cost ceiling (`llm.limits.conversation_cost_micros`, over the traced model calls of the
+        conversation). A run that reaches it ends with `stop_cause` `cost_limit`; a message sent to a conversation that is
+        already at the ceiling is refused with 403 and `code` `conversation_cost_limit`, before any model call, and the
+        client starts a new conversation. A provider that keeps failing is retried and then replaced by a fallback model;
+        when that fails too the run ends with `provider_error`.
+      operationId: sendChatMessage
+      tags: [Chat]
+      requestBody:
+        required: true
+        content:
+          application/json:
+            schema: { $ref: "#/components/schemas/ChatRequest" }
+      responses:
+        "200":
+          description: The answer of the assistant.
+          content:
+            application/json:
+              schema: { $ref: "#/components/schemas/ChatResponse" }
+        "403":
+          description: |
+            The conversation reached its cost ceiling. Nothing was run and nothing was stored; retrying the same
+            conversation answers the same, so the client starts a new one.
+          content:
+            application/json:
+              schema: { $ref: "#/components/schemas/CostLimitError" }
+        "404":
+          description: The conversation does not exist.
+          content:
+            application/json:
+              schema: { $ref: "#/components/schemas/Error" }
+        "409":
+          $ref: "#/components/responses/ConversationBusy"
+        "422":
+          description: |
+            The message is missing, empty, longer than 2000 characters, not valid text (a NUL byte), or starts with
+            `[action outcome]`, which is reserved for the notices the application writes into a conversation (letter case
+            and leading white space do not matter). Also: the conversation already holds the maximum number of turns
+            (50 by default), reported as an error of `conversation_id`; start a new conversation.
+          content:
+            application/json:
+              schema: { $ref: "#/components/schemas/ValidationError" }
+        "429":
+          $ref: "#/components/responses/TooManyRequests"
+        "500":
+          $ref: "#/components/responses/ServerError"
+  /api/v1/chat/{conversation_id}:
+    get:
+      summary: Get the visible history of a conversation
+      description: |
+        Returns the user messages and the final answers of the conversation, oldest first, so that a client can
+        restore a session, and the action that waits for the user, if any. Tool calls, tool results and the system
+        prompt are not part of it. The conversation id is the only credential: anyone who has it can read the history. Rate
+        limited per client address (60 requests a minute by default, shared with confirm and decline, counted apart from
+        the chat and the searches): beyond that it answers 429 with a `Retry-After` header.
+      operationId: getChat
+      tags: [Chat]
+      parameters:
+        - name: conversation_id
+          in: path
+          required: true
+          schema: { type: string, format: uuid }
+      responses:
+        "200":
+          description: The history.
+          content:
+            application/json:
+              schema: { $ref: "#/components/schemas/ChatHistory" }
+        "404":
+          description: The conversation does not exist, or the id is not a UUID.
+          content:
+            application/json:
+              schema: { $ref: "#/components/schemas/Error" }
+        "429":
+          $ref: "#/components/responses/TooManyRequests"
+        "500":
+          $ref: "#/components/responses/ServerError"
+  /api/v1/chat/{conversation_id}/actions/{action_id}/confirm:
+    post:
+      summary: Confirm a pending action
+      description: |
+        The user's explicit consent to what the assistant proposed. For a `create_dealer_lead` action it creates the
+        request to the dealer (a lead) and marks the action confirmed, in one transaction; the listing is checked again
+        and must still be active. It is the only way a lead comes to exist. Idempotent: confirming an action that is
+        already confirmed answers 200 with the same body and creates nothing. The next message of the conversation
+        tells the assistant the outcome.
+
+        409: the action was declined, replaced by a newer proposal or could not be carried out, or the listing is no
+        longer available (the action is then marked failed); or the conversation is busy, a turn is running, and the
+        response carries `Retry-After`: send the call again, nothing was changed. 410: the action expired. 404: the
+        conversation or the action does not exist, or the action belongs to another conversation.
+      operationId: confirmChatAction
+      tags: [Chat]
+      parameters:
+        - { name: conversation_id, in: path, required: true, schema: { type: string, format: uuid } }
+        - { name: action_id, in: path, required: true, schema: { type: string, format: uuid } }
+      responses:
+        "200":
+          description: The action is confirmed.
+          content:
+            application/json:
+              schema: { $ref: "#/components/schemas/ActionResult" }
+        "404":
+          description: No such conversation or action.
+          content:
+            application/json:
+              schema: { $ref: "#/components/schemas/Error" }
+        "409":
+          description: |
+            The action cannot be confirmed in its state, or the listing is no longer available, or a turn of the
+            conversation is running (with `Retry-After`; retry).
+          headers:
+            Retry-After:
+              description: Seconds to wait before sending the call again; present only when the conversation is busy.
+              schema: { type: integer }
+          content:
+            application/json:
+              schema: { $ref: "#/components/schemas/Error" }
+        "410":
+          description: The action expired.
+          content:
+            application/json:
+              schema: { $ref: "#/components/schemas/Error" }
+        "429":
+          $ref: "#/components/responses/TooManyRequests"
+        "500":
+          $ref: "#/components/responses/ServerError"
+  /api/v1/chat/{conversation_id}/actions/{action_id}/decline:
+    post:
+      summary: Decline a pending action
+      description: |
+        The user refuses what the assistant proposed; nothing is created. Idempotent: declining an action that is
+        already declined answers 200 with the same body. The next message of the conversation tells the assistant. The
+        errors are those of confirm: 409 for an action that was confirmed, replaced or failed, or (with `Retry-After`)
+        when a turn of the conversation is running, 410 for one that expired.
+      operationId: declineChatAction
+      tags: [Chat]
+      parameters:
+        - { name: conversation_id, in: path, required: true, schema: { type: string, format: uuid } }
+        - { name: action_id, in: path, required: true, schema: { type: string, format: uuid } }
+      responses:
+        "200":
+          description: The action is declined.
+          content:
+            application/json:
+              schema: { $ref: "#/components/schemas/ActionResult" }
+        "404":
+          description: No such conversation or action.
+          content:
+            application/json:
+              schema: { $ref: "#/components/schemas/Error" }
+        "409":
+          description: |
+            The action cannot be declined in its state, or a turn of the conversation is running (with `Retry-After`;
+            retry).
+          headers:
+            Retry-After:
+              description: Seconds to wait before sending the call again; present only when the conversation is busy.
+              schema: { type: integer }
+          content:
+            application/json:
+              schema: { $ref: "#/components/schemas/Error" }
+        "410":
+          description: The action expired.
+          content:
+            application/json:
+              schema: { $ref: "#/components/schemas/Error" }
+        "429":
+          $ref: "#/components/responses/TooManyRequests"
+        "500":
+          $ref: "#/components/responses/ServerError"
+components:
+  responses:
+    ConversationBusy:
+      description: |
+        A turn of this conversation is running, or this request's turn was taken over by another request after the
+        ceiling expired and was not stored. Nothing was changed; send the message again after `Retry-After` seconds.
+      headers:
+        Retry-After:
+          description: Seconds to wait before sending the request again.
+          schema: { type: integer }
+      content:
+        application/json:
+          schema: { $ref: "#/components/schemas/Error" }
+    TooManyRequests:
+      description: This address has used up its request allowance; wait `Retry-After` seconds.
+      headers:
+        Retry-After:
+          description: Seconds until the next request is allowed.
+          schema: { type: integer }
+      content:
+        application/json:
+          schema: { $ref: "#/components/schemas/Error" }
+    ServerError:
+      description: Unexpected server error.
+      content:
+        application/json:
+          schema: { $ref: "#/components/schemas/Error" }
+  schemas:
+    Error:
+      type: object
+      required: [message]
+      properties:
+        message: { type: string }
+    CostLimitError:
+      type: object
+      required: [message, code]
+      properties:
+        message: { type: string }
+        code: { type: string, enum: [conversation_cost_limit] }
+    ValidationError:
+      type: object
+      required: [message, errors]
+      properties:
+        message: { type: string }
+        errors:
+          type: object
+          description: Error messages by parameter name.
+          additionalProperties:
+            type: array
+            items: { type: string }
+    StopCause:
+      type: string
+      enum: [completed, step_limit, token_budget, timeout, max_tokens, empty_response, provider_error, cost_limit]
+    ChatRequest:
+      type: object
+      required: [message]
+      additionalProperties: false
+      properties:
+        message:
+          type: string
+          minLength: 1
+          maxLength: 2000
+          description: What the user says. Must not contain a NUL byte.
+          example: Show me family SUVs with all-wheel drive.
+        conversation_id:
+          type: [string, "null"]
+          format: uuid
+          description: Continues this conversation; without it a new one is created.
+    PendingAction:
+      description: An action the assistant proposed that waits for the user to confirm or decline it.
+      type: object
+      required: [id, type, summary, expires_at]
+      properties:
+        id: { type: string, format: uuid }
+        type:
+          type: string
+          enum: [create_dealer_lead]
+          description: What is done when the user confirms.
+        summary:
+          type: string
+          description: |
+            What the user is asked to confirm, in words: the listing, the dealer and the contact details that will be
+            sent. Show it as it is.
+        expires_at: { type: string, format: date-time, description: After this time the action cannot be confirmed. }
+    ChatResponse:
+      type: object
+      required: [conversation_id, answer, listing_ids, citations, follow_up_questions, pending_action, stop_cause]
+      properties:
+        conversation_id: { type: string, format: uuid }
+        answer: { type: string }
+        listing_ids:
+          type: array
+          items: { type: integer }
+          description: Listings the answer recommends or refers to, all returned by a tool in this conversation.
+        citations:
+          type: array
+          items: { $ref: "#/components/schemas/Citation" }
+        follow_up_questions:
+          type: array
+          items: { type: string }
+        pending_action:
+          oneOf:
+            - { $ref: "#/components/schemas/PendingAction" }
+            - { type: "null" }
+        stop_cause: { $ref: "#/components/schemas/StopCause" }
+    ChatMessage:
+      type: object
+      required: [role, text]
+      properties:
+        role: { type: string, enum: [user, assistant] }
+        text: { type: string }
+        listing_ids: { type: array, items: { type: integer }, description: Only on an assistant message. }
+        citations: { type: array, items: { $ref: "#/components/schemas/Citation" }, description: Only on an assistant message. }
+        follow_up_questions: { type: array, items: { type: string }, description: Only on an assistant message. }
+        stop_cause: { $ref: "#/components/schemas/StopCause" }
+    ChatHistory:
+      type: object
+      required: [conversation_id, messages, pending_action]
+      properties:
+        conversation_id: { type: string, format: uuid }
+        messages:
+          type: array
+          items: { $ref: "#/components/schemas/ChatMessage" }
+        pending_action:
+          oneOf:
+            - { $ref: "#/components/schemas/PendingAction" }
+            - { type: "null" }
+    ActionResult:
+      type: object
+      required: [id, type, status, lead_id]
+      properties:
+        id: { type: string, format: uuid }
+        type: { type: string, enum: [create_dealer_lead] }
+        status: { type: string, enum: [confirmed, declined] }
+        lead_id: { type: [integer, "null"], description: The request to the dealer that a confirmation created; null for a declined action. }
+    BodyType:
+      type: string
+      enum: [sedan, suv, hatchback, coupe, convertible, wagon, pickup, minivan, van]
+    Transmission:
+      type: string
+      enum: [automatic, manual]
+    FuelType:
+      type: string
+      enum: [gasoline, diesel, hybrid, plug_in_hybrid, electric]
+    ListingStatus:
+      type: string
+      enum: [active, sold]
+    Dealer:
+      type: object
+      required: [id, name, city, province]
+      properties:
+        id: { type: integer }
+        name: { type: string }
+        city: { type: string }
+        province:
+          type: string
+          description: Two-letter Canadian province or territory code.
+          pattern: "^[A-Z]{2}$"
+    Listing:
+      type: object
+      required:
+        - id
+        - dealer
+        - make
+        - model
+        - year
+        - mileage_km
+        - price_cents
+        - body_type
+        - transmission
+        - fuel_type
+        - title
+        - description
+        - status
+        - created_at
+        - updated_at
+      properties:
+        id: { type: integer }
+        dealer: { $ref: "#/components/schemas/Dealer" }
+        make: { type: string }
+        model: { type: string }
+        year: { type: integer }
+        mileage_km: { type: integer, minimum: 0 }
+        price_cents:
+          type: integer
+          minimum: 0
+          description: Price in Canadian cents; money is never a float.
+        body_type: { $ref: "#/components/schemas/BodyType" }
+        transmission: { $ref: "#/components/schemas/Transmission" }
+        fuel_type: { $ref: "#/components/schemas/FuelType" }
+        title: { type: string }
+        description: { type: string }
+        status: { $ref: "#/components/schemas/ListingStatus" }
+        created_at: { type: string, format: date-time }
+        updated_at: { type: string, format: date-time }
+    SearchMode:
+      type: string
+      enum: [fulltext, vector, hybrid]
+      default: hybrid
+      description: |
+        `fulltext`: PostgreSQL full-text search. `vector`: nearest embeddings by cosine similarity. `hybrid`: both,
+        fused with Reciprocal Rank Fusion.
+    Language:
+      type: string
+      enum: [en, fr, es]
+      default: en
+      description: |
+        A language of the application. `en` is the language the listings are written in; `fr` (French) and `es`
+        (Spanish) are translations made at write time.
+    ListingTranslation:
+      description: >-
+        The translation of a listing that a search in French or Spanish matched. The text comes from a glossary
+        stand-in, not from fluent machine translation, and can be stale until `listings:translate` runs again after
+        a listing changes.
+      type: object
+      required: [language, title, description]
+      properties:
+        language: { type: string, enum: [fr, es] }
+        title: { type: string }
+        description: { type: string }
+    ListingHit:
+      description: A listing found by a search, with how well it matches the query.
+      allOf:
+        - $ref: "#/components/schemas/Listing"
+        - type: object
+          required: [score]
+          properties:
+            translation:
+              $ref: "#/components/schemas/ListingTranslation"
+              description: Present for a search in `fr` or `es`, absent for `en`. `title` and `description` of the listing are the English original.
+            score:
+              type: number
+              minimum: 0
+              description: |
+                How well the listing matches; higher is better, and the meaning depends on the mode of the search.
+                `fulltext`: the text rank (`ts_rank`), positive and not bounded by 1. `vector`: the cosine similarity
+                between the query and the listing, 0 to 1 (a negative similarity is reported as 0). `hybrid`: the
+                Reciprocal Rank Fusion score, the sum of `1 / (k + rank)` over the lists the listing is in, at most
+                `2 / (k + 1)`. Only compare scores within one response.
+    DocumentTopic:
+      type: string
+      enum: [warranty, trade_in, financing, service, returns]
+    RetrievalMode:
+      type: string
+      enum: [fulltext, vector, hybrid]
+      default: hybrid
+      description: |
+        `fulltext`: PostgreSQL full-text search. `vector`: nearest embeddings by cosine similarity. `hybrid`: both,
+        fused with Reciprocal Rank Fusion.
+    Citation:
+      description: |
+        Where a passage comes from. The passage is the characters `start_offset` to `end_offset` (exclusive) of the
+        body of the document, counted from 0 in characters (code points), not bytes. The citation is valid for the body
+        whose SHA-256 is `content_hash`, the body the passage was cut from. A document edited after it was indexed
+        keeps returning its old passages, with offsets that no longer fit the new body, until it is indexed again: if
+        `content_hash` differs from the SHA-256 of the body the client holds, treat the citation as stale.
+      type: object
+      required: [document_id, document_title, dealer_id, topic, chunk_position, start_offset, end_offset, content_hash]
+      properties:
+        document_id: { type: integer }
+        document_title: { type: string }
+        dealer_id: { type: integer }
+        topic: { $ref: "#/components/schemas/DocumentTopic" }
+        chunk_position: { type: integer, minimum: 0, description: "Index of the chunk within its document, from 0." }
+        start_offset: { type: integer, minimum: 0 }
+        end_offset: { type: integer, minimum: 1 }
+        content_hash:
+          type: string
+          pattern: "^[0-9a-f]{64}$"
+          description: Lowercase hexadecimal SHA-256 of the document body the passage was cut from; the offsets are valid for that body only.
+    Passage:
+      description: A passage of a dealer document that matches the question, with its citation.
+      type: object
+      required: [text, score, citation]
+      properties:
+        text:
+          type: string
+          description: The passage, exactly as it is in the document body between the offsets of the citation.
+        score:
+          type: number
+          minimum: 0
+          description: |
+            How well the passage matches; higher is better, and the meaning depends on the mode. `fulltext`: the text
+            rank (`ts_rank`), positive and not bounded by 1. `vector`: the cosine similarity, 0 to 1 (a negative
+            similarity is reported as 0). `hybrid`: the Reciprocal Rank Fusion score, the sum of `1 / (k + rank)` over
+            the lists the chunk is in, at most `2 / (k + 1)`. Only compare scores within one response.
+        citation: { $ref: "#/components/schemas/Citation" }
+    ListingPage:
+      type: object
+      required: [data, links, meta]
+      properties:
+        data:
+          type: array
+          items: { $ref: "#/components/schemas/Listing" }
+        links:
+          type: object
+          required: [first, last, prev, next]
+          properties:
+            first: { type: [string, "null"] }
+            last: { type: [string, "null"] }
+            prev: { type: [string, "null"], description: "URL of the previous page; null on the first page." }
+            next: { type: [string, "null"], description: "URL of the next page; null on the last page." }
+        meta:
+          type: object
+          required: [path, per_page, next_cursor, prev_cursor]
+          properties:
+            path: { type: string }
+            per_page: { type: integer }
+            next_cursor: { type: [string, "null"] }
+            prev_cursor: { type: [string, "null"] }

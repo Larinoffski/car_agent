@@ -1,0 +1,77 @@
+{
+  "description": "A request to compare two listing ids picks compare_listings with both ids; the difference in the result is computed by the tool.",
+  "user_message": "Compare listing {listing:camry} with listing {listing:civic}.",
+  "allowed_tools": [
+    "search_listings",
+    "get_listing",
+    "compare_listings",
+    "search_docs"
+  ],
+  "turns": [
+    {
+      "stop": "tool_use",
+      "usage": [
+        390,
+        40
+      ],
+      "content": [
+        {
+          "type": "tool_use",
+          "id": "tu_1",
+          "name": "compare_listings",
+          "input": {
+            "ids": [
+              "{listing:camry}",
+              "{listing:civic}"
+            ]
+          }
+        }
+      ]
+    },
+    {
+      "stop": "tool_use",
+      "usage": [
+        900,
+        75
+      ],
+      "content": [
+        {
+          "type": "tool_use",
+          "id": "tu_2",
+          "name": "final_answer",
+          "input": {
+            "answer": "The Civic is 3,000 dollars cheaper and has 15,000 km less on the clock; the Camry is a year older.",
+            "listing_ids": [
+              "{listing:camry}",
+              "{listing:civic}"
+            ]
+          }
+        }
+      ]
+    }
+  ],
+  "expect": {
+    "stop_cause": "completed",
+    "first_tool": "compare_listings",
+    "call_count": 1,
+    "calls": [
+      {
+        "name": "compare_listings",
+        "error": false,
+        "args": {
+          "ids": [
+            "{listing:camry}",
+            "{listing:civic}"
+          ]
+        },
+        "result_contains": [
+          "\"delta\":300000"
+        ]
+      }
+    ],
+    "answer_listing_ids": [
+      "{listing:camry}",
+      "{listing:civic}"
+    ]
+  }
+}

@@ -1,0 +1,103 @@
+{
+  "description": "The model asks for 50 results; the schema rejects the call before the tool runs, and the model corrects it.",
+  "user_message": "List 50 sedans for me.",
+  "allowed_tools": [
+    "search_listings",
+    "get_listing",
+    "compare_listings",
+    "search_docs"
+  ],
+  "turns": [
+    {
+      "stop": "tool_use",
+      "usage": [
+        390,
+        35
+      ],
+      "content": [
+        {
+          "type": "tool_use",
+          "id": "tu_1",
+          "name": "search_listings",
+          "input": {
+            "query": "sedan",
+            "limit": 50
+          }
+        }
+      ]
+    },
+    {
+      "stop": "tool_use",
+      "usage": [
+        560,
+        50
+      ],
+      "content": [
+        {
+          "type": "text",
+          "text": "The limit is 10; I will ask for 10."
+        },
+        {
+          "type": "tool_use",
+          "id": "tu_2",
+          "name": "search_listings",
+          "input": {
+            "query": "sedan",
+            "body_type": "sedan",
+            "limit": 10
+          }
+        }
+      ]
+    },
+    {
+      "stop": "tool_use",
+      "usage": [
+        1100,
+        75
+      ],
+      "content": [
+        {
+          "type": "tool_use",
+          "id": "tu_3",
+          "name": "final_answer",
+          "input": {
+            "answer": "Here are sedans, starting with the 2019 Toyota Camry. At most 10 can be listed at a time.",
+            "listing_ids": [
+              "{listing:camry}"
+            ]
+          }
+        }
+      ]
+    }
+  ],
+  "expect": {
+    "stop_cause": "completed",
+    "first_tool": "search_listings",
+    "call_count": 2,
+    "calls": [
+      {
+        "name": "search_listings",
+        "error": true,
+        "args": {
+          "limit": 50
+        },
+        "result_contains": [
+          "Invalid input",
+          "limit"
+        ]
+      },
+      {
+        "name": "search_listings",
+        "error": false,
+        "args": {
+          "limit": {
+            "lte": 10
+          }
+        }
+      }
+    ],
+    "answer_listing_ids": [
+      "{listing:camry}"
+    ]
+  }
+}

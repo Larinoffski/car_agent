@@ -1,0 +1,97 @@
+{
+  "description": "A follow-up turn that names a listing id returned by a tool in the previous turn keeps it: the stored tool calls ground it, and the model is not asked to search again.",
+  "user_message": "Show me some Toyotas.",
+  "allowed_tools": [
+    "search_listings",
+    "get_listing",
+    "compare_listings",
+    "search_docs",
+    "create_dealer_lead"
+  ],
+  "persist": true,
+  "turns": [
+    {
+      "stop": "tool_use",
+      "usage": [
+        400,
+        30
+      ],
+      "content": [
+        {
+          "type": "tool_use",
+          "id": "tu_1",
+          "name": "search_listings",
+          "input": {
+            "query": "toyota",
+            "make": "Toyota"
+          }
+        }
+      ]
+    },
+    {
+      "stop": "tool_use",
+      "usage": [
+        900,
+        60
+      ],
+      "content": [
+        {
+          "type": "tool_use",
+          "id": "tu_2",
+          "name": "final_answer",
+          "input": {
+            "answer": "The Camry and the RAV4 Hybrid are Toyotas.",
+            "listing_ids": [
+              "{listing:camry}",
+              "{listing:rav4}"
+            ]
+          }
+        }
+      ]
+    }
+  ],
+  "expect": {
+    "stop_cause": "completed",
+    "answer_listing_ids": [
+      "{listing:camry}",
+      "{listing:rav4}"
+    ],
+    "grounding_violations": 0
+  },
+  "followups": [
+    {
+      "user_message": "Which of those is cheaper?",
+      "turns": [
+        {
+          "stop": "tool_use",
+          "usage": [
+            1200,
+            60
+          ],
+          "content": [
+            {
+              "type": "tool_use",
+              "id": "tu_3",
+              "name": "final_answer",
+              "input": {
+                "answer": "The Camry is cheaper: 25,000 dollars against 38,000.",
+                "listing_ids": [
+                  "{listing:camry}"
+                ]
+              }
+            }
+          ]
+        }
+      ],
+      "expect": {
+        "stop_cause": "completed",
+        "call_count": 0,
+        "steps": 1,
+        "answer_listing_ids": [
+          "{listing:camry}"
+        ],
+        "grounding_violations": 0
+      }
+    }
+  ]
+}

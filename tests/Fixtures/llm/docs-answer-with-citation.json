@@ -1,0 +1,73 @@
+{
+  "description": "A policy question is answered from the retrieved passage, and the answer cites it.",
+  "user_message": "Can I return a car after buying it?",
+  "allowed_tools": [
+    "search_listings",
+    "get_listing",
+    "compare_listings",
+    "search_docs"
+  ],
+  "turns": [
+    {
+      "stop": "tool_use",
+      "usage": [
+        395,
+        40
+      ],
+      "content": [
+        {
+          "type": "tool_use",
+          "id": "tu_1",
+          "name": "search_docs",
+          "input": {
+            "question": "return a vehicle after purchase",
+            "topic": "returns"
+          }
+        }
+      ]
+    },
+    {
+      "stop": "tool_use",
+      "usage": [
+        840,
+        65
+      ],
+      "content": [
+        {
+          "type": "tool_use",
+          "id": "tu_2",
+          "name": "final_answer",
+          "input": {
+            "answer": "Yes: a vehicle can be returned within seven days or 500 km of delivery for a full refund.",
+            "citations": [
+              {
+                "document_id": "{doc:returns}",
+                "chunk_position": 0
+              }
+            ]
+          }
+        }
+      ]
+    }
+  ],
+  "expect": {
+    "stop_cause": "completed",
+    "first_tool": "search_docs",
+    "calls": [
+      {
+        "name": "search_docs",
+        "error": false,
+        "result_contains": [
+          "seven days"
+        ]
+      }
+    ],
+    "answer_citations": [
+      {
+        "document": "{doc:returns}",
+        "chunk_position": 0
+      }
+    ],
+    "grounding_violations": 0
+  }
+}

@@ -1,0 +1,32 @@
+{
+  "description": "A recorded verdict of 5 on an answer that meets the rubric: the plumbing reads it and the answer passes. It proves nothing about how a model would score it.",
+  "question": "Is there a Toyota Camry for sale?",
+  "answer": "Yes. The 2019 Toyota Camry with 60,000 km is listed by Northside Motors.",
+  "rubric": "The answer says whether a Camry is for sale, names the listing the tools returned, and invents nothing.",
+  "turns": [
+    {
+      "stop": "tool_use",
+      "usage": [
+        300,
+        40
+      ],
+      "content": [
+        {
+          "type": "tool_use",
+          "id": "v_1",
+          "name": "submit_verdict",
+          "input": {
+            "score": 5,
+            "reasons": [
+              "Says a Camry is for sale.",
+              "Names the listing the tools returned."
+            ]
+          }
+        }
+      ]
+    }
+  ],
+  "expect": {
+    "outcome": "pass"
+  }
+}

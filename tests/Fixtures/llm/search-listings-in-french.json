@@ -1,0 +1,69 @@
+{
+  "description": "A French question: the query the model writes is searched in French (the default language is detected from the query), and the translated listing is found.",
+  "user_message": "Je cherche une berline avec un seul propriétaire.",
+  "allowed_tools": [
+    "search_listings",
+    "get_listing",
+    "compare_listings",
+    "search_docs"
+  ],
+  "turns": [
+    {
+      "stop": "tool_use",
+      "usage": [
+        420,
+        60
+      ],
+      "content": [
+        {
+          "type": "tool_use",
+          "id": "tu_1",
+          "name": "search_listings",
+          "input": {
+            "query": "berline propriétaire"
+          }
+        }
+      ]
+    },
+    {
+      "stop": "tool_use",
+      "usage": [
+        900,
+        80
+      ],
+      "content": [
+        {
+          "type": "tool_use",
+          "id": "tu_2",
+          "name": "final_answer",
+          "input": {
+            "answer": "La Toyota Camry 2019 de Northside Motors correspond : une berline à un seul propriétaire.",
+            "listing_ids": [
+              "{listing:camry}"
+            ]
+          }
+        }
+      ]
+    }
+  ],
+  "expect": {
+    "stop_cause": "completed",
+    "first_tool": "search_listings",
+    "call_count": 1,
+    "steps": 2,
+    "calls": [
+      {
+        "name": "search_listings",
+        "error": false,
+        "result_contains": [
+          "\"language\":\"fr\"",
+          "\"id\":{listing:camry}"
+        ]
+      }
+    ],
+    "answer_listing_ids": [
+      "{listing:camry}"
+    ],
+    "grounding_violations": 0
+  }
+}

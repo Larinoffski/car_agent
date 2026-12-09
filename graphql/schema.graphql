@@ -1,0 +1,143 @@
+"""
+The read path over listings, next to GET /api/v1/listings/search (ADR 0060). It is not part of openapi/openapi.yaml.
+"""
+type Query {
+  """
+  Listings that match a text, best first; the same search as the REST endpoint, with the same rules and the same
+  scores. Scores mean different things per mode and are comparable within one result only.
+  """
+  searchListings(
+    "Between 1 and 200 characters."
+    query: String!
+
+    mode: SearchMode = HYBRID
+
+    "The language of the query: EN searches the listings, FR and ES the translations of that language."
+    lang: Language = EN
+
+    filter: ListingFilter
+
+    "Between 1 and 50."
+    limit: Int = 10
+  ): [ListingHit!]!
+    @field(resolver: "App\\Modules\\Listings\\GraphQL\\SearchListings")
+    @complexity(resolver: "App\\Modules\\Listings\\GraphQL\\SearchListings@complexity")
+}
+
+"A language of the application. English is the language the listings are written in; the others are translations."
+enum Language {
+  EN @enum(value: "en")
+  FR @enum(value: "fr")
+  ES @enum(value: "es")
+}
+
+"The translation of a listing that a search in French or Spanish matched."
+type ListingTranslation {
+  language: Language!
+  title: String!
+  description: String!
+}
+
+"How the text is matched to listings."
+enum SearchMode {
+  "PostgreSQL full-text search; the score is the text rank."
+  FULLTEXT @enum(value: "fulltext")
+
+  "Nearest embeddings; the score is the cosine similarity."
+  VECTOR @enum(value: "vector")
+
+  "Both lists fused with Reciprocal Rank Fusion; the score is the fused rank score."
+  HYBRID @enum(value: "hybrid")
+}
+
+enum BodyType {
+  SEDAN @enum(value: "sedan")
+  SUV @enum(value: "suv")
+  HATCHBACK @enum(value: "hatchback")
+  COUPE @enum(value: "coupe")
+  CONVERTIBLE @enum(value: "convertible")
+  WAGON @enum(value: "wagon")
+  PICKUP @enum(value: "pickup")
+  MINIVAN @enum(value: "minivan")
+  VAN @enum(value: "van")
+}
+
+enum Transmission {
+  AUTOMATIC @enum(value: "automatic")
+  MANUAL @enum(value: "manual")
+}
+
+enum FuelType {
+  GASOLINE @enum(value: "gasoline")
+  DIESEL @enum(value: "diesel")
+  HYBRID @enum(value: "hybrid")
+  PLUG_IN_HYBRID @enum(value: "plug_in_hybrid")
+  ELECTRIC @enum(value: "electric")
+}
+
+"Equality filters; the ones that are given all apply."
+input ListingFilter {
+  "At most 64 characters."
+  make: String
+
+  "At most 64 characters."
+  model: String
+
+  bodyType: BodyType
+
+  transmission: Transmission
+
+  fuelType: FuelType
+
+  "The listings of one dealer."
+  dealerId: Int
+}
+
+"A listing as GET /api/v1/listings shows it, plus the score of the match."
+type ListingHit {
+  id: ID!
+
+  "Depends on the search mode."
+  score: Float!
+
+  "The language that was searched."
+  language: Language!
+
+  "For a search in FR or ES, the translation that matched; `title` and `description` below stay the English original. Null for EN. The text comes from a glossary stand-in, is not fluent machine translation, and can be stale until `listings:translate` runs again after a listing changes."
+  translation: ListingTranslation
+
+  make: String!
+  model: String!
+  year: Int!
+  mileageKm: Int!
+
+  "Canadian cents."
+  priceCents: Int!
+
+  bodyType: BodyType!
+  transmission: Transmission!
+  fuelType: FuelType!
+  title: String!
+  description: String!
+
+  "`active` or `sold`; a search returns active listings only."
+  status: String!
+
+  "ISO 8601, as in the REST API."
+  createdAt: String!
+
+  "ISO 8601, as in the REST API."
+  updatedAt: String!
+
+  dealer: Dealer!
+}
+
+"A dealer as the REST API shows it: no phone or email (ADR 0037)."
+type Dealer {
+  id: ID!
+  name: String!
+  city: String!
+
+  "Two-letter Canadian province or territory code."
+  province: String!
+}

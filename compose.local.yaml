@@ -1,17 +1,23 @@
 # Overlay for ENV=local. Local development.
 services:
   app:
-    env_file:
+    # The host user's uid and gid, exported by the Makefile (ADR 0035).
+    user: &app-user ${HOST_UID:?}:${HOST_GID:?}
+    env_file: &app-env-file
       - envs/local.env
+      - envs/mock.env
       - path: ${SECRETS_DIR:?}/local.env
         required: false
-    environment:
+    environment: &app-environment
       # Explicit so compose checks it: values coming only through env_file are not validated.
       APP_KEY: ${APP_KEY:?}
       XDEBUG_MODE: ${XDEBUG_MODE:-off}
+      # Hosts of the optional services below; the services run only when their profile is enabled.
+      REDIS_HOST: redis
+      RABBITMQ_HOST: rabbitmq
     extra_hosts:
       - host.docker.internal:host-gateway
-    volumes:
+    volumes: &app-volumes
       - .:/var/www/html
 
   nginx:
@@ -30,3 +36,87 @@ services:
       - ./openapi:/openapi:ro
     ports:
       - 127.0.0.1:8081:8080
+
+  # Optional services: enabled through COMPOSE_PROFILES (ADR 0022), e.g. `make up COMPOSE_PROFILES=redis,rabbitmq`.
+  # Compose interpolates inactive profiles too, so RABBITMQ_USER and RABBITMQ_PASSWORD must always be defined:
+  # they come from the mock file or the local secrets file.
+  redis:
+    profiles: [redis]
+    image: redis:7.4-alpine
+    healthcheck:
+      test: ["CMD", "redis-cli", "ping"]
+      interval: 5s
+      timeout: 3s
+      retries: 10
+
+  # Queue worker for QUEUE_CONNECTION=redis: the app service (build from compose.yaml, env_file, environment and
+  # volumes of the app service above) running Horizon instead of the web runtime.
+  horizon:
+    profiles: [redis]
+    extends:
+      file: compose.yaml
+      service: app
+    user: *app-user
+    env_file: *app-env-file
+    environment: *app-environment
+    volumes: *app-volumes
+    command: php artisan horizon
+    stop_grace_period: 30s
+    depends_on:
+      redis:
+        condition: service_healthy
+
+  # The scheduler (routes/console.php): the outbox relay every minute, the purge commands and events:prune daily.
+  # Nothing else runs them; a profile of its own, so that the first plain `make up` starts no optional service
+  # (ADR 0034). Same `app` build, env_file, environment and volumes as horizon.
+  scheduler:
+    profiles: [scheduler]
+    extends:
+      file: compose.yaml
+      service: app
+    user: *app-user
+    env_file: *app-env-file
+    environment: *app-environment
+    volumes: *app-volumes
+    command: php artisan schedule:work
+    stop_grace_period: 30s
+
+  rabbitmq:
+    profiles: [rabbitmq]
+    image: rabbitmq:4.1-management-alpine
+    environment:
+      RABBITMQ_DEFAULT_USER: ${RABBITMQ_USER:?}
+      RABBITMQ_DEFAULT_PASS: ${RABBITMQ_PASSWORD:?}
+    ports:
+      # Management UI only. Host ports 5672 and 15672 belong to another project's broker on this machine.
+      - 127.0.0.1:15673:15672
+    healthcheck:
+      test: ["CMD", "rabbitmq-diagnostics", "-q", "ping"]
+      interval: 10s
+      timeout: 5s
+      retries: 10
+
+  # PAIRING: the publisher and the consumer must use the same driver. The `scheduler` service above runs the outbox
+  # relay with the driver of the env_file (`EVENT_BUS_DRIVER` in envs/local.env, default `log`), while this service
+  # forces `rabbitmq`. The full event path therefore needs `EVENT_BUS_DRIVER=rabbitmq` in envs/local.env (edited by the
+  # developer) together with COMPOSE_PROFILES=rabbitmq,scheduler. With the `log` driver the relay never publishes to the
+  # broker and this consumer has nothing to consume. See docs/events.md.
+  # The consumer of lead.created (ADR 0069). It exits when the broker connection is lost, by design, so it needs a
+  # supervisor: restart. It reads from the broker, so it is started with the driver it needs, whatever the env_file says.
+  consumer:
+    profiles: [rabbitmq]
+    extends:
+      file: compose.yaml
+      service: app
+    user: *app-user
+    env_file: *app-env-file
+    environment:
+      <<: *app-environment
+      EVENT_BUS_DRIVER: rabbitmq
+    volumes: *app-volumes
+    command: php artisan leads:notify-dealer
+    restart: unless-stopped
+    stop_grace_period: 30s
+    depends_on:
+      rabbitmq:
+        condition: service_healthy

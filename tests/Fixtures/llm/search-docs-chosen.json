@@ -1,0 +1,78 @@
+{
+  "description": "A question about a dealer warranty picks search_docs, filtered by the topic, with a limit within the cap.",
+  "user_message": "How long does the powertrain warranty last at Northside Motors?",
+  "allowed_tools": [
+    "search_listings",
+    "get_listing",
+    "compare_listings",
+    "search_docs"
+  ],
+  "turns": [
+    {
+      "stop": "tool_use",
+      "usage": [
+        400,
+        45
+      ],
+      "content": [
+        {
+          "type": "tool_use",
+          "id": "tu_1",
+          "name": "search_docs",
+          "input": {
+            "question": "powertrain warranty duration",
+            "topic": "warranty",
+            "limit": 3
+          }
+        }
+      ]
+    },
+    {
+      "stop": "tool_use",
+      "usage": [
+        860,
+        70
+      ],
+      "content": [
+        {
+          "type": "tool_use",
+          "id": "tu_2",
+          "name": "final_answer",
+          "input": {
+            "answer": "Northside Motors covers the engine and transmission for five years or 100,000 km, whichever comes first.",
+            "citations": [
+              {
+                "document_id": "{doc:warranty}",
+                "chunk_position": 0
+              }
+            ]
+          }
+        }
+      ]
+    }
+  ],
+  "expect": {
+    "stop_cause": "completed",
+    "first_tool": "search_docs",
+    "call_count": 1,
+    "calls": [
+      {
+        "name": "search_docs",
+        "error": false,
+        "args": {
+          "topic": "warranty",
+          "limit": {
+            "lte": 5
+          }
+        }
+      }
+    ],
+    "answer_citations": [
+      {
+        "document": "{doc:warranty}",
+        "chunk_position": 0
+      }
+    ],
+    "answer_listing_ids": []
+  }
+}

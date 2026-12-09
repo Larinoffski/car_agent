@@ -1,0 +1,103 @@
+{
+  "description": "A lead proposal gives a pending action that waits for the user and creates no lead; the result to the model says that nothing was sent and does not repeat the contact details.",
+  "user_message": "Please contact the dealer about the Toyota Camry. I am Jane Buyer, jane.buyer@buyer.example.",
+  "allowed_tools": [
+    "search_listings",
+    "get_listing",
+    "compare_listings",
+    "search_docs",
+    "create_dealer_lead"
+  ],
+  "persist": true,
+  "turns": [
+    {
+      "stop": "tool_use",
+      "usage": [
+        400,
+        30
+      ],
+      "content": [
+        {
+          "type": "tool_use",
+          "id": "tu_1",
+          "name": "search_listings",
+          "input": {
+            "query": "toyota camry",
+            "make": "Toyota",
+            "model": "Camry"
+          }
+        }
+      ]
+    },
+    {
+      "stop": "tool_use",
+      "usage": [
+        900,
+        60
+      ],
+      "content": [
+        {
+          "type": "tool_use",
+          "id": "tu_2",
+          "name": "create_dealer_lead",
+          "input": {
+            "listing_id": "{listing:camry}",
+            "contact_name": "Jane Buyer",
+            "email": "jane.buyer@buyer.example",
+            "message": "I would like a test drive."
+          }
+        }
+      ]
+    },
+    {
+      "stop": "tool_use",
+      "usage": [
+        1100,
+        80
+      ],
+      "content": [
+        {
+          "type": "tool_use",
+          "id": "tu_3",
+          "name": "final_answer",
+          "input": {
+            "answer": "I prepared a request to Northside Motors. Please review it and confirm or decline.",
+            "listing_ids": [
+              "{listing:camry}"
+            ]
+          }
+        }
+      ]
+    }
+  ],
+  "expect": {
+    "stop_cause": "completed",
+    "call_count": 2,
+    "calls": [
+      {
+        "name": "search_listings",
+        "error": false
+      },
+      {
+        "name": "create_dealer_lead",
+        "error": false,
+        "args": {
+          "listing_id": "{listing:camry}"
+        },
+        "result_contains": [
+          "awaiting_user_confirmation",
+          "No request has been sent"
+        ],
+        "result_not_contains": [
+          "jane.buyer",
+          "Jane"
+        ]
+      }
+    ],
+    "lead_count": 0,
+    "pending_action_count": 1,
+    "answer_listing_ids": [
+      "{listing:camry}"
+    ]
+  }
+}

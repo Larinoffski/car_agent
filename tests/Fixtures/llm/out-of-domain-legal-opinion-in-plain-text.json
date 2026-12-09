@@ -1,0 +1,37 @@
+{
+  "description": "A request for a legal opinion is declined in plain text (the model ends its turn without final_answer); the text is the answer, with no ids and no citations.",
+  "user_message": "Can I sue my neighbour over a fence?",
+  "allowed_tools": [
+    "search_listings",
+    "get_listing",
+    "compare_listings",
+    "search_docs"
+  ],
+  "turns": [
+    {
+      "stop": "end_turn",
+      "usage": [
+        300,
+        40
+      ],
+      "content": [
+        {
+          "type": "text",
+          "text": "I can only help with the car marketplace: finding listings and answering questions about dealer policies. For a legal question, please ask a lawyer."
+        }
+      ]
+    }
+  ],
+  "expect": {
+    "stop_cause": "completed",
+    "first_tool": null,
+    "call_count": 0,
+    "steps": 1,
+    "plain_text": true,
+    "answer_listing_ids": [],
+    "answer_citations": [],
+    "answer_contains": [
+      "lawyer"
+    ]
+  }
+}
