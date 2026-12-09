@@ -8,6 +8,9 @@ services:
       context: .
       dockerfile: docker/php/Dockerfile
       target: ${APP_RUNTIME:?}-dev
+    environment:
+      # Explicit so `make up APP_RUNTIME=frankenphp` reaches the container too: it overrides the value from env_file.
+      APP_RUNTIME: ${APP_RUNTIME:?}
     depends_on:
       postgres:
         condition: service_healthy
@@ -16,6 +19,7 @@ services:
     image: nginx:1.30.7
     volumes:
       - ./docker/nginx/default.conf:/etc/nginx/conf.d/default.conf:ro
+      - ./docker/nginx/runtime/${APP_RUNTIME:?}.conf:/etc/nginx/runtime.conf:ro
     depends_on:
       - app
 

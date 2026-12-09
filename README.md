@@ -13,6 +13,16 @@ make composer CMD=install
 make up
 ```
 
+By default the app runs on php-fpm. To run it on FrankenPHP through Laravel Octane, pass `APP_RUNTIME` to the commands that build and start the stack; no env file needs editing:
+
+```sh
+make build APP_RUNTIME=frankenphp
+make up APP_RUNTIME=frankenphp
+curl -i http://127.0.0.1:8080/up
+```
+
+In both cases nginx is the entry point on port 8080. Under FrankenPHP the development target restarts the Octane worker after every request, so the first request after a code edit may still run the previous code (ADR 0030). Both runtimes share the image name `car_agent-app`, so switching back to php-fpm takes `make build` and `make up` without the variable.
+
 Environments and secrets: [envs/README.md](envs/README.md). Architecture: [docs/architecture.md](docs/architecture.md). `make help` lists all targets.
 
 ## Project structure
