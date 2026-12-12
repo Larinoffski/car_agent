@@ -42,7 +42,7 @@ services:
   # they come from the mock file or the local secrets file.
   redis:
     profiles: [redis]
-    image: redis:7.4-alpine
+    image: redis:8.0-alpine
     healthcheck:
       test: ["CMD", "redis-cli", "ping"]
       interval: 5s
